@@ -772,14 +772,12 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                     height: 42,
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
-                        colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+                        colors: [TvTheme.primary, TvTheme.accentGold],
                       ),
                       borderRadius: BorderRadius.circular(12),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(
-                            0xFF3B82F6,
-                          ).withValues(alpha: 0.35),
+                          color: TvTheme.primary.withValues(alpha: 0.35),
                           blurRadius: 10,
                           offset: const Offset(0, 3),
                         ),
@@ -841,9 +839,9 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
               // Modern Tab Navigation Bar
               Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF161926),
+                  color: TvTheme.surface,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF252B3D)),
+                  border: Border.all(color: TvTheme.borderSubtle),
                 ),
                 padding: const EdgeInsets.all(4),
                 child: TabBar(
@@ -853,11 +851,11 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                   indicator: BoxDecoration(
                     borderRadius: BorderRadius.circular(10),
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
+                      colors: [TvTheme.primary, TvTheme.accentGold],
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF2563EB).withValues(alpha: 0.35),
+                        color: TvTheme.primary.withValues(alpha: 0.35),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       ),
@@ -968,7 +966,7 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                 ),
               ),
 
-              const Divider(color: Color(0xFF252B3D), height: 20),
+              const Divider(color: TvTheme.borderSubtle, height: 20),
 
               // Bottom Toolbar (Safe responsive Row, no Spacer in Wrap)
               Row(

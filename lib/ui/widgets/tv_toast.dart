@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../theme.dart';
 
 enum TvToastType { info, success, warning, error }
 
@@ -37,7 +38,7 @@ class TvToast {
         defaultIcon = Icons.error_outline_rounded;
         break;
       case TvToastType.info:
-        accentColor = const Color(0xFF3B82F6);
+        accentColor = TvTheme.primaryAccent;
         defaultIcon = Icons.info_outline_rounded;
         break;
     }

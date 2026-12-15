@@ -2223,7 +2223,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                                 final ch = channel;
                                 return ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF2563EB),
+                                    backgroundColor: TvTheme.primary,
                                     foregroundColor: Colors.white,
                                     padding: EdgeInsets.symmetric(
                                       horizontal: isCompact ? 14 : 18,
@@ -2467,7 +2467,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.bold,
-                                        color: Colors.blueAccent,
+                                        color: TvTheme.primaryAccent,
                                       ),
                                     ),
                                     const Spacer(),
@@ -2488,14 +2488,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                                           Icon(
                                             Icons.copy_rounded,
                                             size: 12,
-                                            color: Colors.blueAccent,
+                                            color: TvTheme.primaryAccent,
                                           ),
                                           SizedBox(width: 4),
                                           Text(
                                             'Copy',
                                             style: TextStyle(
                                               fontSize: 11,
-                                              color: Colors.blueAccent,
+                                              color: TvTheme.primaryAccent,
                                               fontWeight: FontWeight.bold,
                                             ),
                                           ),

@@ -120,7 +120,7 @@ flutter_launcher_icons:
   image_path: "assets/app_logo.png"
   min_sdk_android: 21
   android: true
-  adaptive_icon_background: "#111318"
+  adaptive_icon_background: "#FC5C00"
   adaptive_icon_foreground: "assets/app_logo.png"
   ios: true
   remove_alpha_ios: true
@@ -130,7 +130,7 @@ flutter_launcher_icons:
   web:
     generate: true
     image_path: "assets/app_logo.png"
-    background_color: "#111318"
+    background_color: "#FC5C00"
     theme_color: "#F97316"
   windows:
     generate: true
@@ -141,13 +141,13 @@ flutter_launcher_icons:
     image_path: "assets/app_logo.png"
 
 flutter_native_splash:
-  color: "#111318"
+  color: "#FC5C00"
   image: "assets/splash_logo.png"
   android: true
   ios: true
   web: true
   android_12:
-    color: "#111318"
+    color: "#FC5C00"
     image: "assets/splash_logo.png"
 
 dependency_overrides:
