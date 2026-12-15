@@ -42,7 +42,15 @@ jobs:
           flutter test
 
       - name: Build Android Release APK
-        run: flutter build apk --release
+        run: |
+          for attempt in 1 2 3; do
+            flutter build apk --release && break
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Build failed (attempt $attempt), retrying in 15s..."
+            sleep 15
+          done
 
       - name: Prepare APK Artifact
         run: |
