@@ -59,6 +59,7 @@ dependencies:
   url_launcher: ^6.3.3
   window_manager: ^0.5.2
   screen_retriever: ^0.2.2
+  local_auth: ^3.0.3
 
 dev_dependencies:
   flutter_test:
@@ -119,7 +120,7 @@ flutter_launcher_icons:
   image_path: "assets/app_logo.png"
   min_sdk_android: 21
   android: true
-  adaptive_icon_background: "#134652"
+  adaptive_icon_background: "#111318"
   adaptive_icon_foreground: "assets/app_logo.png"
   ios: true
   remove_alpha_ios: true
@@ -129,8 +130,8 @@ flutter_launcher_icons:
   web:
     generate: true
     image_path: "assets/app_logo.png"
-    background_color: "#134652"
-    theme_color: "#134652"
+    background_color: "#111318"
+    theme_color: "#F97316"
   windows:
     generate: true
     image_path: "assets/app_logo.png"
@@ -140,13 +141,13 @@ flutter_launcher_icons:
     image_path: "assets/app_logo.png"
 
 flutter_native_splash:
-  color: "#134652"
+  color: "#111318"
   image: "assets/splash_logo.png"
   android: true
   ios: true
   web: true
   android_12:
-    color: "#134652"
+    color: "#111318"
     image: "assets/splash_logo.png"
 
 dependency_overrides:

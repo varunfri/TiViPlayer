@@ -9,7 +9,9 @@ import '../../ui/theme.dart';
 import '../widgets/tv_toast.dart';
 
 class RecordingsScreen extends StatefulWidget {
-  const RecordingsScreen({super.key});
+  final bool isEmbedded;
+
+  const RecordingsScreen({super.key, this.isEmbedded = false});
 
   @override
   State<RecordingsScreen> createState() => _RecordingsScreenState();
@@ -62,6 +64,278 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     final size = MediaQuery.sizeOf(context);
     final isMobile = size.width < 700;
 
+    final content = Column(
+      children: [
+        // Header Bar
+        Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 14 : 24,
+            vertical: isMobile ? 10 : 16,
+          ),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: TvTheme.borderSubtle)),
+          ),
+          child: isMobile
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.redAccent.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.fiber_smart_record_rounded,
+                            color: Colors.redAccent,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'DVR & Stream Recordings',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              Text(
+                                '${_recordings.length} total items',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: TvTheme.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.refresh_rounded,
+                            color: Colors.white70,
+                            size: 20,
+                          ),
+                          tooltip: 'Refresh',
+                          onPressed: _loadRecordings,
+                        ),
+                        if (!widget.isEmbedded)
+                          IconButton(
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: Colors.white70,
+                              size: 20,
+                            ),
+                            tooltip: 'Close',
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'all',
+                            label: Text('All', style: TextStyle(fontSize: 11)),
+                          ),
+                          ButtonSegment(
+                            value: 'recording',
+                            label: Text(
+                              'Active (REC)',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ),
+                          ButtonSegment(
+                            value: 'completed',
+                            label: Text(
+                              'Completed',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ),
+                          ButtonSegment(
+                            value: 'scheduled',
+                            label: Text(
+                              'Scheduled',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        ],
+                        selected: {_selectedTab},
+                        onSelectionChanged: (val) {
+                          setState(() => _selectedTab = val.first);
+                        },
+                        style: ButtonStyle(
+                          backgroundColor: WidgetStateProperty.resolveWith((
+                            states,
+                          ) {
+                            if (states.contains(WidgetState.selected)) {
+                              return TvTheme.primary;
+                            }
+                            return Colors.transparent;
+                          }),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.redAccent.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.fiber_smart_record_rounded,
+                        color: Colors.redAccent,
+                        size: 26,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'DVR & Stream Recordings',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${_recordings.length} total recorded & scheduled programs',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: TvTheme.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    // Filter Tabs
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'all', label: Text('All')),
+                        ButtonSegment(
+                          value: 'recording',
+                          label: Text('Active (REC)'),
+                        ),
+                        ButtonSegment(
+                          value: 'completed',
+                          label: Text('Completed'),
+                        ),
+                        ButtonSegment(
+                          value: 'scheduled',
+                          label: Text('Scheduled'),
+                        ),
+                      ],
+                      selected: {_selectedTab},
+                      onSelectionChanged: (val) {
+                        setState(() => _selectedTab = val.first);
+                      },
+                      style: ButtonStyle(
+                        backgroundColor: WidgetStateProperty.resolveWith((
+                          states,
+                        ) {
+                          if (states.contains(WidgetState.selected)) {
+                            return TvTheme.primary;
+                          }
+                          return Colors.transparent;
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    IconButton(
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white70,
+                      ),
+                      tooltip: 'Refresh list',
+                      onPressed: _loadRecordings,
+                    ),
+                    if (!widget.isEmbedded)
+                      IconButton(
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white70,
+                        ),
+                        tooltip: 'Close (ESC)',
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                  ],
+                ),
+        ),
+
+        // Content Area
+        Expanded(
+          child: _isLoading
+              ? const Center(
+                  child: CircularProgressIndicator(color: TvTheme.primary),
+                )
+              : _filteredRecordings.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.video_library_outlined,
+                        size: 64,
+                        color: TvTheme.borderSubtle,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'No ${_selectedTab == 'all' ? '' : _selectedTab} recordings found',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: TvTheme.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'You can record active broadcasts from the player OSD or schedule future programs from the TV Guide.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: TvTheme.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.separated(
+                  padding: EdgeInsets.all(isMobile ? 12 : 20),
+                  itemCount: _filteredRecordings.length,
+                  separatorBuilder: (_, _) =>
+                      SizedBox(height: isMobile ? 8 : 12),
+                  itemBuilder: (context, index) {
+                    final item = _filteredRecordings[index];
+                    return _buildRecordingCard(
+                      context,
+                      item,
+                      tvState,
+                      timeFormat,
+                      isMobile,
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+
+    if (widget.isEmbedded) {
+      return Container(color: TvTheme.background, child: content);
+    }
+
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: EdgeInsets.symmetric(
@@ -86,274 +360,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
             ),
           ],
         ),
-        child: Column(
-          children: [
-            // Header Bar
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: isMobile ? 14 : 24,
-                vertical: isMobile ? 12 : 16,
-              ),
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: TvTheme.borderSubtle)),
-              ),
-              child: isMobile
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: Colors.redAccent.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(
-                                Icons.fiber_smart_record_rounded,
-                                color: Colors.redAccent,
-                                size: 22,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'DVR & Stream Recordings',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${_recordings.length} total items',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: TvTheme.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.refresh_rounded,
-                                color: Colors.white70,
-                                size: 20,
-                              ),
-                              tooltip: 'Refresh',
-                              onPressed: _loadRecordings,
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.close_rounded,
-                                color: Colors.white70,
-                                size: 20,
-                              ),
-                              tooltip: 'Close',
-                              onPressed: () => Navigator.of(context).pop(),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: SegmentedButton<String>(
-                            segments: const [
-                              ButtonSegment(
-                                value: 'all',
-                                label: Text(
-                                  'All',
-                                  style: TextStyle(fontSize: 11),
-                                ),
-                              ),
-                              ButtonSegment(
-                                value: 'recording',
-                                label: Text(
-                                  'Active (REC)',
-                                  style: TextStyle(fontSize: 11),
-                                ),
-                              ),
-                              ButtonSegment(
-                                value: 'completed',
-                                label: Text(
-                                  'Completed',
-                                  style: TextStyle(fontSize: 11),
-                                ),
-                              ),
-                              ButtonSegment(
-                                value: 'scheduled',
-                                label: Text(
-                                  'Scheduled',
-                                  style: TextStyle(fontSize: 11),
-                                ),
-                              ),
-                            ],
-                            selected: {_selectedTab},
-                            onSelectionChanged: (val) {
-                              setState(() => _selectedTab = val.first);
-                            },
-                            style: ButtonStyle(
-                              backgroundColor: WidgetStateProperty.resolveWith((
-                                states,
-                              ) {
-                                if (states.contains(WidgetState.selected)) {
-                                  return TvTheme.primary;
-                                }
-                                return Colors.transparent;
-                              }),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.redAccent.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.fiber_smart_record_rounded,
-                            color: Colors.redAccent,
-                            size: 26,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'DVR & Stream Recordings',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${_recordings.length} total recorded & scheduled programs',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: TvTheme.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Spacer(),
-                        // Filter Tabs
-                        SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(value: 'all', label: Text('All')),
-                            ButtonSegment(
-                              value: 'recording',
-                              label: Text('Active (REC)'),
-                            ),
-                            ButtonSegment(
-                              value: 'completed',
-                              label: Text('Completed'),
-                            ),
-                            ButtonSegment(
-                              value: 'scheduled',
-                              label: Text('Scheduled'),
-                            ),
-                          ],
-                          selected: {_selectedTab},
-                          onSelectionChanged: (val) {
-                            setState(() => _selectedTab = val.first);
-                          },
-                          style: ButtonStyle(
-                            backgroundColor: WidgetStateProperty.resolveWith((
-                              states,
-                            ) {
-                              if (states.contains(WidgetState.selected)) {
-                                return TvTheme.primary;
-                              }
-                              return Colors.transparent;
-                            }),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.refresh_rounded,
-                            color: Colors.white70,
-                          ),
-                          tooltip: 'Refresh list',
-                          onPressed: _loadRecordings,
-                        ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            color: Colors.white70,
-                          ),
-                          tooltip: 'Close (ESC)',
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
-                      ],
-                    ),
-            ),
-
-            // Content Area
-            Expanded(
-              child: _isLoading
-                  ? const Center(
-                      child: CircularProgressIndicator(color: TvTheme.primary),
-                    )
-                  : _filteredRecordings.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.video_library_outlined,
-                            size: 64,
-                            color: TvTheme.borderSubtle,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'No ${_selectedTab == 'all' ? '' : _selectedTab} recordings found',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              color: TvTheme.textMuted,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'You can record active broadcasts from the player OSD or schedule future programs from the TV Guide.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: TvTheme.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: EdgeInsets.all(isMobile ? 12 : 20),
-                      itemCount: _filteredRecordings.length,
-                      separatorBuilder: (_, _) =>
-                          SizedBox(height: isMobile ? 8 : 12),
-                      itemBuilder: (context, index) {
-                        final item = _filteredRecordings[index];
-                        return _buildRecordingCard(
-                          context,
-                          item,
-                          tvState,
-                          timeFormat,
-                          isMobile,
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
+        child: content,
       ),
     );
   }
@@ -535,7 +542,9 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
               ),
             ),
             onPressed: () {
-              Navigator.of(context).pop();
+              if (!widget.isEmbedded) {
+                Navigator.of(context).pop();
+              }
               final channelToPlay = Channel(
                 id: item.channelId,
                 playlistId: 0,

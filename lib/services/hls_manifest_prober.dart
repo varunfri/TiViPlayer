@@ -12,6 +12,7 @@ class HlsProbeResult {
   final int? mediaSequence;
   final bool hasEndList;
   final String? playlistType;
+  final bool isInconclusive;
 
   const HlsProbeResult({
     required this.isVod,
@@ -20,6 +21,7 @@ class HlsProbeResult {
     this.mediaSequence,
     this.hasEndList = false,
     this.playlistType,
+    this.isInconclusive = false,
   });
 
   bool get isLive => !isVod;
@@ -81,7 +83,7 @@ class HlsManifestProber {
       if (streamedResponse.statusCode < 200 ||
           streamedResponse.statusCode >= 400) {
         streamedResponse.stream.listen((_) {}).cancel();
-        return const HlsProbeResult(isVod: true);
+        return const HlsProbeResult(isVod: true, isInconclusive: true);
       }
 
       final contentType =
@@ -108,7 +110,7 @@ class HlsManifestProber {
 
       // Verify if valid HLS manifest
       if (!content.contains('#EXTM3U')) {
-        return const HlsProbeResult(isVod: true);
+        return const HlsProbeResult(isVod: true, isInconclusive: true);
       }
 
       // Check if this is a Master Playlist containing variants (#EXT-X-STREAM-INF)
@@ -129,7 +131,7 @@ class HlsManifestProber {
       debugPrint(
         '[HlsManifestProber] Manifest probing error on $streamUrl: $e',
       );
-      return const HlsProbeResult(isVod: true);
+      return const HlsProbeResult(isVod: true, isInconclusive: true);
     }
   }
 
@@ -180,7 +182,10 @@ class HlsManifestProber {
     // or #EXT-X-PLAYLIST-TYPE:EVENT without #EXT-X-ENDLIST).
     final isExplicitLive =
         (playlistType == 'EVENT' && !hasEndList) ||
-        (mediaSequence != null && mediaSequence > 0 && !hasEndList);
+        (playlistType != 'VOD' &&
+            mediaSequence != null &&
+            mediaSequence >= 0 &&
+            !hasEndList);
 
     final isVod = playlistType == 'VOD' || hasEndList || !isExplicitLive;
 

@@ -21,6 +21,8 @@ import '../services/app_platform.dart';
 
 enum TvViewMode { quickOverlay, epgGrid, bottomScrollList }
 
+enum MobilePlayerEngine { libmpv, exoPlayer }
+
 enum VideoScaleMode {
   cover,
   contain,
@@ -49,6 +51,7 @@ class TvStateProvider extends ChangeNotifier {
   Timer? _epgRefreshTimer;
   Timer? _epgAutoSyncTimer;
   bool _isEpgSyncing = false;
+  bool _isPlaylistSyncing = false;
 
   bool _isEpgOverlayVisible = true;
   bool _showBottomChannelList = false;
@@ -68,6 +71,17 @@ class TvStateProvider extends ChangeNotifier {
   Player? _activePlayer;
   int _bufferSizeBytes = 32 * 1024 * 1024;
   double _playbackRate = 1.0;
+  MobilePlayerEngine _mobilePlayerEngine = MobilePlayerEngine.libmpv;
+  bool _hardwareDecoding = true;
+  bool _mobileGesturesEnabled = true;
+  int _osdTimeoutSeconds = 4;
+  bool _autoPipOnBack = true;
+  bool _showChannelNumbers = true;
+  bool _keepScreenAwake = true;
+  Set<int> _lockedPlaylistIds = {};
+  final Set<int> _sessionUnlockedPlaylistIds = {};
+  String? _parentalPin;
+  bool _useBiometricForLock = true;
   Map<String, String> _persistedSettings = {};
 
   Duration _playbackPosition = Duration.zero;
@@ -135,7 +149,7 @@ class TvStateProvider extends ChangeNotifier {
 
   bool get isVodStream {
     if (_manifestIsVod != null) return _manifestIsVod!;
-    if (_playbackDuration > const Duration(seconds: 1)) return true;
+    if (_playbackDuration > const Duration(seconds: 5)) return true;
 
     final ch = _activePlayingChannel ?? _selectedChannel;
     if (ch != null) {
@@ -143,6 +157,7 @@ class TvStateProvider extends ChangeNotifier {
       final grp = (ch.groupName ?? '').toLowerCase();
       final name = ch.name.toLowerCase();
       final url = ch.streamUrl.toLowerCase();
+      final path = (Uri.tryParse(url)?.path ?? url).toLowerCase();
       if (grp.contains('vod') ||
           grp.contains('movie') ||
           grp.contains('series') ||
@@ -151,14 +166,15 @@ class TvStateProvider extends ChangeNotifier {
         return true;
       }
       if (name.contains('vod') ||
-          url.contains('/movie/') ||
-          url.contains('/series/') ||
-          url.contains('/vod/') ||
-          url.endsWith('.mp4') ||
-          url.endsWith('.mkv') ||
-          url.endsWith('.avi') ||
-          url.endsWith('.mov') ||
-          url.endsWith('.m4v')) {
+          path.contains('/movie/') ||
+          path.contains('/series/') ||
+          path.contains('/vod/') ||
+          path.endsWith('.mp4') ||
+          path.endsWith('.mkv') ||
+          path.endsWith('.avi') ||
+          path.endsWith('.mov') ||
+          path.endsWith('.m4v') ||
+          path.endsWith('.webm')) {
         return true;
       }
     }
@@ -191,6 +207,7 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   bool get isEpgSyncing => _isEpgSyncing;
+  bool get isPlaylistSyncing => _isPlaylistSyncing;
   bool get isEpgOverlayVisible => _isEpgOverlayVisible;
   bool get showBottomChannelList => _showBottomChannelList;
   bool get isFavoritesOnly => _isFavoritesOnly;
@@ -209,6 +226,26 @@ class TvStateProvider extends ChangeNotifier {
   Player? get activePlayer => _activePlayer;
   int get bufferSizeBytes => _bufferSizeBytes;
   double get playbackRate => _playbackRate;
+  MobilePlayerEngine get mobilePlayerEngine => _mobilePlayerEngine;
+  bool get hardwareDecoding => _hardwareDecoding;
+  bool get mobileGesturesEnabled => _mobileGesturesEnabled;
+  int get osdTimeoutSeconds => _osdTimeoutSeconds;
+  bool get autoPipOnBack => _autoPipOnBack;
+  bool get showChannelNumbers => _showChannelNumbers;
+  bool get keepScreenAwake => _keepScreenAwake;
+  bool get hasParentalPin => _parentalPin != null && _parentalPin!.length == 4;
+  bool get useBiometricForLock => _useBiometricForLock;
+  bool get hasAnyLockedPlaylists => _lockedPlaylistIds.isNotEmpty;
+
+  bool isPlaylistLocked(int? playlistId) =>
+      playlistId != null && _lockedPlaylistIds.contains(playlistId);
+
+  bool isPlaylistCurrentlyLocked(int? playlistId) =>
+      isPlaylistLocked(playlistId) &&
+      !_sessionUnlockedPlaylistIds.contains(playlistId);
+
+  bool verifyParentalPin(String pin) =>
+      _parentalPin != null && _parentalPin == pin;
 
   /// Returns (numerator, denominator) for native OS PiP window aspect ratio
   (int, int) getAspectRatioForScaleMode() {
@@ -558,6 +595,108 @@ class TvStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setMobilePlayerEngine(MobilePlayerEngine engine) {
+    if (_mobilePlayerEngine == engine) return;
+    _mobilePlayerEngine = engine;
+    _persistedSettings['mobile_player_engine'] = engine.name;
+    _db.saveSetting('mobile_player_engine', engine.name).ignore();
+    notifyListeners();
+  }
+
+  void setHardwareDecoding(bool enabled) {
+    _hardwareDecoding = enabled;
+    _persistedSettings['hardware_decoding'] = enabled ? '1' : '0';
+    _db.saveSetting('hardware_decoding', enabled ? '1' : '0').ignore();
+    notifyListeners();
+  }
+
+  void setMobileGesturesEnabled(bool enabled) {
+    _mobileGesturesEnabled = enabled;
+    _persistedSettings['mobile_gestures_enabled'] = enabled ? '1' : '0';
+    _db.saveSetting('mobile_gestures_enabled', enabled ? '1' : '0').ignore();
+    notifyListeners();
+  }
+
+  void setOsdTimeoutSeconds(int seconds) {
+    _osdTimeoutSeconds = seconds.clamp(2, 15);
+    _persistedSettings['osd_timeout_seconds'] = _osdTimeoutSeconds.toString();
+    _db
+        .saveSetting('osd_timeout_seconds', _osdTimeoutSeconds.toString())
+        .ignore();
+    notifyListeners();
+  }
+
+  void setAutoPipOnBack(bool enabled) {
+    _autoPipOnBack = enabled;
+    _persistedSettings['auto_pip_on_back'] = enabled ? '1' : '0';
+    _db.saveSetting('auto_pip_on_back', enabled ? '1' : '0').ignore();
+    notifyListeners();
+  }
+
+  void setShowChannelNumbers(bool show) {
+    _showChannelNumbers = show;
+    _persistedSettings['show_channel_numbers'] = show ? '1' : '0';
+    _db.saveSetting('show_channel_numbers', show ? '1' : '0').ignore();
+    notifyListeners();
+  }
+
+  void setKeepScreenAwake(bool keep) {
+    _keepScreenAwake = keep;
+    _persistedSettings['keep_screen_awake'] = keep ? '1' : '0';
+    _db.saveSetting('keep_screen_awake', keep ? '1' : '0').ignore();
+    ScreenWakeService.keepScreenOn(keep && _isPlaying);
+    notifyListeners();
+  }
+
+  void setParentalPin(String? pin) {
+    _parentalPin = (pin != null && pin.isNotEmpty) ? pin : null;
+    if (_parentalPin != null) {
+      _persistedSettings['parental_pin'] = _parentalPin!;
+      _db.saveSetting('parental_pin', _parentalPin!).ignore();
+    } else {
+      _persistedSettings.remove('parental_pin');
+      _db.saveSetting('parental_pin', '').ignore();
+    }
+    notifyListeners();
+  }
+
+  void setUseBiometricForLock(bool enabled) {
+    _useBiometricForLock = enabled;
+    _persistedSettings['parental_use_biometric'] = enabled ? '1' : '0';
+    _db.saveSetting('parental_use_biometric', enabled ? '1' : '0').ignore();
+    notifyListeners();
+  }
+
+  void setPlaylistLocked(int playlistId, bool lock) {
+    if (lock) {
+      _lockedPlaylistIds.add(playlistId);
+      _sessionUnlockedPlaylistIds.remove(playlistId);
+      if (_selectedPlaylist?.id == playlistId) {
+        _isPlaying = false;
+      }
+    } else {
+      _lockedPlaylistIds.remove(playlistId);
+      _sessionUnlockedPlaylistIds.remove(playlistId);
+    }
+    final encoded = _lockedPlaylistIds.join(',');
+    _persistedSettings['locked_playlist_ids'] = encoded;
+    _db.saveSetting('locked_playlist_ids', encoded).ignore();
+    notifyListeners();
+  }
+
+  void markPlaylistUnlocked(int playlistId) {
+    _sessionUnlockedPlaylistIds.add(playlistId);
+    notifyListeners();
+  }
+
+  void lockAllPlaylists() {
+    _sessionUnlockedPlaylistIds.clear();
+    if (isPlaylistCurrentlyLocked(_selectedPlaylist?.id)) {
+      _isPlaying = false;
+    }
+    notifyListeners();
+  }
+
   TvStateProvider() {
     StreamRecordingService.instance.activeRecordingsCount.addListener(
       notifyListeners,
@@ -656,6 +795,48 @@ class TvStateProvider extends ChangeNotifier {
       if (_persistedSettings.containsKey('is_favorites_only')) {
         _isFavoritesOnly = _persistedSettings['is_favorites_only'] == '1';
       }
+      if (_persistedSettings.containsKey('mobile_player_engine')) {
+        _mobilePlayerEngine = MobilePlayerEngine.values.firstWhere(
+          (e) => e.name == _persistedSettings['mobile_player_engine'],
+          orElse: () => MobilePlayerEngine.libmpv,
+        );
+      }
+      if (_persistedSettings.containsKey('hardware_decoding')) {
+        _hardwareDecoding = _persistedSettings['hardware_decoding'] != '0';
+      }
+      if (_persistedSettings.containsKey('mobile_gestures_enabled')) {
+        _mobileGesturesEnabled =
+            _persistedSettings['mobile_gestures_enabled'] != '0';
+      }
+      if (_persistedSettings.containsKey('osd_timeout_seconds')) {
+        final t = int.tryParse(_persistedSettings['osd_timeout_seconds'] ?? '');
+        if (t != null && t >= 2 && t <= 15) _osdTimeoutSeconds = t;
+      }
+      if (_persistedSettings.containsKey('auto_pip_on_back')) {
+        _autoPipOnBack = _persistedSettings['auto_pip_on_back'] != '0';
+      }
+      if (_persistedSettings.containsKey('show_channel_numbers')) {
+        _showChannelNumbers = _persistedSettings['show_channel_numbers'] != '0';
+      }
+      if (_persistedSettings.containsKey('keep_screen_awake')) {
+        _keepScreenAwake = _persistedSettings['keep_screen_awake'] != '0';
+      }
+      if (_persistedSettings.containsKey('parental_pin')) {
+        final pin = _persistedSettings['parental_pin'];
+        if (pin != null && pin.length == 4) _parentalPin = pin;
+      }
+      if (_persistedSettings.containsKey('parental_use_biometric')) {
+        _useBiometricForLock =
+            _persistedSettings['parental_use_biometric'] != '0';
+      }
+      if (_persistedSettings.containsKey('locked_playlist_ids')) {
+        final raw = _persistedSettings['locked_playlist_ids'] ?? '';
+        _lockedPlaylistIds = raw
+            .split(',')
+            .map((e) => int.tryParse(e.trim()))
+            .whereType<int>()
+            .toSet();
+      }
 
       _playlists = await _db.getPlaylists();
 
@@ -702,8 +883,12 @@ class TvStateProvider extends ChangeNotifier {
             await _db.deletePlaylist(_selectedPlaylist!.id!);
           }
           await loadDemoPlaylist();
-        } else if (_channels.isNotEmpty && _activePlayingChannel == null) {
+        } else if (_channels.isNotEmpty &&
+            _activePlayingChannel == null &&
+            !isPlaylistCurrentlyLocked(_selectedPlaylist?.id)) {
           playChannel(_channels.first);
+        } else if (isPlaylistCurrentlyLocked(_selectedPlaylist?.id)) {
+          _isPlaying = false;
         }
         // Auto-sync EPG in background if missing, expired, or stale (never blocks video playback)
         autoSyncEpgIfNeeded().ignore();
@@ -997,6 +1182,86 @@ class TvStateProvider extends ChangeNotifier {
       _errorMessage = 'Xtream error: $e';
     } finally {
       _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Manually re-fetches and updates channels/groups for an existing playlist
+  /// while preserving user favorites.
+  Future<int> refreshPlaylist(Playlist playlist) async {
+    final pid = playlist.id;
+    if (pid == null) throw Exception('Invalid playlist ID');
+
+    _isPlaylistSyncing = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      Map<String, List<Channel>> grouped;
+      String? discoveredEpgUrl;
+
+      switch (playlist.type) {
+        case PlaylistType.m3u:
+          if (playlist.url == 'demo://builtin') {
+            return _channels.length;
+          }
+          if (playlist.url.startsWith('local://')) {
+            throw Exception(
+              'In-memory local playlists cannot be re-fetched automatically. Please re-import the file.',
+            );
+          }
+          final isRemote =
+              playlist.url.startsWith('http://') ||
+              playlist.url.startsWith('https://');
+          final bundle = isRemote
+              ? await PlaylistParser.parseM3uBundleFromUrl(playlist.url)
+              : await PlaylistParser.parseM3uBundleFromFile(playlist.url);
+          grouped = bundle.groups;
+          discoveredEpgUrl = bundle.epgUrl;
+          break;
+        case PlaylistType.xtream:
+          final xtream = XtreamService(
+            serverUrl: playlist.url,
+            username: playlist.username ?? '',
+            password: playlist.password ?? '',
+          );
+          final ok = await xtream.authenticate();
+          if (!ok) {
+            throw Exception('Xtream authentication failed.');
+          }
+          grouped = await xtream.fetchLiveStreams();
+          discoveredEpgUrl = xtream.epgUrl;
+          break;
+      }
+
+      final count = await _db.replacePlaylistChannels(
+        playlistId: pid,
+        groupedChannels: grouped,
+      );
+
+      final effectiveEpg =
+          (playlist.epgUrl != null && playlist.epgUrl!.isNotEmpty)
+          ? playlist.epgUrl
+          : discoveredEpgUrl;
+      if (discoveredEpgUrl != null &&
+          discoveredEpgUrl.isNotEmpty &&
+          (playlist.epgUrl == null || playlist.epgUrl!.isEmpty)) {
+        await _db.updatePlaylistEpgUrl(pid, discoveredEpgUrl);
+      }
+
+      _playlists = await _db.getPlaylists();
+      if (_selectedPlaylist?.id == pid) {
+        _selectedPlaylist = _playlists.where((p) => p.id == pid).firstOrNull;
+        await _loadGroupsAndChannels();
+      }
+
+      if (effectiveEpg != null && effectiveEpg.isNotEmpty) {
+        syncEpgForPlaylist(pid, effectiveEpg).ignore();
+      }
+
+      return count;
+    } finally {
+      _isPlaylistSyncing = false;
       notifyListeners();
     }
   }
@@ -1400,6 +1665,7 @@ class TvStateProvider extends ChangeNotifier {
   void playChannel(Channel channel, {bool saveState = true}) {
     _selectedChannel = channel;
     _activePlayingChannel = channel;
+    _manifestIsVod = null;
     _playbackPosition = Duration.zero;
     _playbackDuration = Duration.zero;
     _playbackBuffer = Duration.zero;

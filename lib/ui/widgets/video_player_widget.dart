@@ -92,13 +92,23 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   int _retryCount = 0;
   bool _isAutoRetrying = false;
   bool _showTechnicalDetails = false;
+  MobilePlayerEngine? _lastMobileEngine;
+
+  bool get _useAndroidExoPlayer {
+    if (!AppPlatform.isAndroid) return false;
+    final tvState = context.read<TvStateProvider>();
+    if (tvState.mobilePlayerEngine == MobilePlayerEngine.exoPlayer) return true;
+    if (widget.channel?.drmType?.toLowerCase() == 'widevine') return true;
+    return false;
+  }
 
   @override
   void initState() {
     super.initState();
-    if (AppPlatform.isAndroid) {
+    final tvState = context.read<TvStateProvider>();
+    _lastMobileEngine = tvState.mobilePlayerEngine;
+    if (_useAndroidExoPlayer) {
       try {
-        final tvState = context.read<TvStateProvider>();
         tvState.registerPlaybackRateCallback((rate) {
           _androidController?.setPlaybackSpeed(rate);
         });
@@ -106,7 +116,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           await _androidController?.seekTo(target);
         });
       } catch (_) {}
-    } else if (AppPlatform.isDesktop) {
+    } else if (!AppPlatform.isWeb) {
       _ensurePlayerInitialized();
     }
     if (widget.channel != null) {
@@ -173,8 +183,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
       _videoController = VideoController(
         _player!,
-        configuration: const VideoControllerConfiguration(
-          enableHardwareAcceleration: true,
+        configuration: VideoControllerConfiguration(
+          enableHardwareAcceleration: tvState.hardwareDecoding,
         ),
       );
 
@@ -345,7 +355,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       if (widget.channel != null) {
         _openStream(widget.channel!.streamUrl);
       } else {
-        if (AppPlatform.isAndroid) {
+        if (_useAndroidExoPlayer) {
           _androidController?.pause();
         } else if (AppPlatform.isWeb) {
           _webStreamUrl = null;
@@ -366,7 +376,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
               if (v) v.muted = ${widget.isMuted};
             })();
           ''');
-        } else if (AppPlatform.isAndroid) {
+        } else if (_useAndroidExoPlayer) {
           final tvState = context.read<TvStateProvider>();
           _androidController?.setVolume(widget.isMuted ? 0.0 : tvState.volume);
         } else if (_player != null) {
@@ -390,7 +400,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
               }
             })();
           ''');
-        } else if (AppPlatform.isAndroid) {
+        } else if (_useAndroidExoPlayer) {
           if (widget.isPlaying) {
             _androidController?.play();
           } else {
@@ -411,7 +421,16 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _disposeWebPlayer();
     _cancelAutoRetry();
     _bufferingDebounceTimer?.cancel();
-    if (AppPlatform.isDesktop) {
+    if (_useAndroidExoPlayer) {
+      final tvState = context.read<TvStateProvider>();
+      tvState.registerPlaybackRateCallback((rate) {
+        _androidController?.setPlaybackSpeed(rate);
+      });
+      tvState.registerSeekCallback((target) async {
+        await _androidController?.seekTo(target);
+      });
+    } else if (!AppPlatform.isWeb) {
+      _disposeAndroidPlayer();
       _ensurePlayerInitialized();
     }
 
@@ -553,7 +572,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
               customHeaders: requestHeaders,
             )
             .then((probe) {
-              if (!mounted) return;
+              if (!mounted || widget.channel?.streamUrl != streamUrl) return;
+              if (probe.isInconclusive) return;
               final tvState = context.read<TvStateProvider>();
               if (probe.isVod) {
                 tvState.setManifestStreamType(
@@ -607,7 +627,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         return;
       }
 
-      if (AppPlatform.isAndroid) {
+      if (_useAndroidExoPlayer) {
         // Android Engine: Native Google ExoPlayer / Media3 via video_player
         if (_androidController != null) {
           final old = _androidController!;
@@ -1125,7 +1145,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   Future<void> _stopNativePlayback() async {
     _bufferingDebounceTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
-    if (AppPlatform.isAndroid) {
+    if (_useAndroidExoPlayer) {
       if (_androidController != null) {
         try {
           await _androidController!.pause();
@@ -1183,15 +1203,12 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   void dispose() {
     ScreenWakeService.keepScreenOn(false);
     _disposeWebPlayer();
-    if (AppPlatform.isAndroid) {
-      try {
-        context.read<TvStateProvider>().registerPlaybackRateCallback(null);
-        context.read<TvStateProvider>().registerSeekCallback(null);
-      } catch (_) {}
-      _disposeAndroidPlayer();
-    } else {
-      _disposePlayer();
-    }
+    try {
+      context.read<TvStateProvider>().registerPlaybackRateCallback(null);
+      context.read<TvStateProvider>().registerSeekCallback(null);
+    } catch (_) {}
+    _disposeAndroidPlayer();
+    _disposePlayer();
     _cancelAutoRetry();
     widget.onErrorChanged?.call(false);
     super.dispose();
@@ -1353,11 +1370,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     final double height = constraints.maxHeight;
 
     // Responsive Tiers:
-    // 1. Ultra-Compact: PiP / split-screen preview tiles (<240h or <360w)
-    // 2. Compact: Mobile portrait / small dialogs (<480h or <580w)
+    // 1. Ultra-Compact: PiP / mini tiles (<160h or <260w)
+    // 2. Mobile / Compact: Mobile portrait 16:9 & mobile landscape (<420h or <600w)
     // 3. Full: Standard TV / Desktop / Widescreen
-    final bool isUltraCompact = height < 240 || width < 360;
-    final bool isCompact = !isUltraCompact && (height < 480 || width < 580);
+    final bool isUltraCompact = height < 160 || width < 260;
+    final bool isMobileClean = !isUltraCompact && (height < 420 || width < 600);
+    final bool isCompact =
+        !isUltraCompact && !isMobileClean && (height < 560 || width < 760);
 
     // ==========================================
     // TIER 1: ULTRA-COMPACT (PiP / Mini Grid Tiles)
@@ -1560,7 +1579,159 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     }
 
     // ==========================================
-    // TIER 2 & 3: COMPACT & FULL SCREEN CINEMATIC UI
+    // TIER 2: CLEAN VLC-STYLE MOBILE ERROR VIEW
+    // ==========================================
+    if (isMobileClean) {
+      return Container(
+        color: const Color(0xFF0A0C10),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width - 32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      errorInfo['icon'] as IconData,
+                      size: 22,
+                      color: accentColor,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    errorInfo['title'] as String,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _isAutoRetrying
+                        ? 'Reconnecting in ${_autoRetryCountdown}s (${_retryCount + 1}/3)...'
+                        : (errorInfo['desc'] as String),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: TvTheme.textMuted,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: TvTheme.primary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                        ),
+                        onPressed: () {
+                          if (channel != null) {
+                            _openStream(channel.streamUrl);
+                          }
+                        },
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: const Text(
+                          'Retry',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white70,
+                          side: const BorderSide(color: TvTheme.borderSubtle),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                        ),
+                        onPressed: () => tvState.playNextChannel(),
+                        icon: const Icon(Icons.skip_next_rounded, size: 16),
+                        label: const Text(
+                          'Next',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (!AppPlatform.isMacOS &&
+                          !AppPlatform.isWeb &&
+                          channel?.inAppWebPlayerUrl != null &&
+                          !_isUsingWebPlayer)
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: TvTheme.primaryAccent,
+                            side: BorderSide(
+                              color: TvTheme.primaryAccent.withValues(
+                                alpha: 0.5,
+                              ),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                          ),
+                          onPressed: () =>
+                              _initInAppWebPlayer(channel!.inAppWebPlayerUrl!),
+                          icon: const Icon(Icons.public_rounded, size: 15),
+                          label: const Text(
+                            'Web',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // ==========================================
+    // TIER 3: FULL SCREEN CINEMATIC UI (TV / DESKTOP)
     // ==========================================
     return Stack(
       children: [
@@ -2395,7 +2566,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       return SizedBox.expand(child: webWidget);
     }
 
-    if (AppPlatform.isAndroid) {
+    if (_useAndroidExoPlayer) {
       if (_androidController != null &&
           _androidController!.value.isInitialized) {
         final val = _androidController!.value;
@@ -2505,6 +2676,25 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final currentEngine = context.select<TvStateProvider, MobilePlayerEngine>(
+      (s) => s.mobilePlayerEngine,
+    );
+    if (_lastMobileEngine != null &&
+        _lastMobileEngine != currentEngine &&
+        AppPlatform.isAndroid) {
+      _lastMobileEngine = currentEngine;
+      if (widget.channel != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.channel != null) {
+            _disposeAndroidPlayer();
+            _disposePlayer();
+            _openStream(widget.channel!.streamUrl);
+          }
+        });
+      }
+    }
+    _lastMobileEngine ??= currentEngine;
+
     if (widget.channel == null) {
       return Container(
         color: TvTheme.background,
@@ -2541,7 +2731,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         ? (_webViewController != null)
         : (AppPlatform.isWeb
               ? (_webStreamUrl != null)
-              : (AppPlatform.isAndroid
+              : (_useAndroidExoPlayer
                     ? (_androidController != null)
                     : (_player != null && _videoController != null)));
 
@@ -2685,7 +2875,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                   ),
                 ),
               ),
-            if (!widget.isPlaying)
+            if (!widget.isPlaying &&
+                MediaQuery.sizeOf(context).shortestSide >= 600)
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,

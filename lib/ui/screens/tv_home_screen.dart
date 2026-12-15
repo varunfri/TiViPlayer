@@ -13,12 +13,15 @@ import '../../ui/widgets/epg_detail_panel.dart';
 import '../../ui/widgets/epg_grid_view.dart';
 import '../../ui/widgets/player_controls_osd.dart';
 import '../../services/system_pip_service.dart';
+import '../../services/parental_lock_service.dart';
 import '../widgets/tv_toast.dart';
 import '../widgets/bottom_channel_scroll_list.dart';
 import 'playlist_manager_dialog.dart';
 import 'recordings_screen.dart';
+import 'settings_screen.dart';
 import 'stream_settings_dialog.dart';
 import '../widgets/desktop_pip_view.dart';
+import '../widgets/vlc_mobile_player_overlay.dart';
 
 class TvHomeScreen extends StatefulWidget {
   const TvHomeScreen({super.key});
@@ -35,6 +38,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
 
   bool _showOsdInFullscreen = false;
   bool _isMobileSearchOpen = false;
+  int _mobileNavIndex = 0; // 0: Channels, 1: Guide, 2: Favorites, 3: DVR
   Timer? _osdHideTimer;
   int? _lastPlayedChannelId;
   int? _lastSelectedGroupId;
@@ -190,7 +194,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   void _triggerOsd() {
     setState(() => _showOsdInFullscreen = true);
     _osdHideTimer?.cancel();
-    _osdHideTimer = Timer(const Duration(seconds: 4), () {
+    final timeout = context.read<TvStateProvider>().osdTimeoutSeconds;
+    _osdHideTimer = Timer(Duration(seconds: timeout), () {
       if (mounted) {
         setState(() => _showOsdInFullscreen = false);
       }
@@ -617,12 +622,16 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     final isMobilePortrait = isMobile && orientation == Orientation.portrait;
     final isTablet = size.shortestSide >= 600 && size.shortestSide < 900;
 
+    final isPlaylistLocked = tvState.isPlaylistCurrentlyLocked(
+      tvState.selectedPlaylist?.id,
+    );
+
     final playerWidget = VideoPlayerWidget(
       key: _playerGlobalKey,
-      channel: tvState.activePlayingChannel,
+      channel: isPlaylistLocked ? null : tvState.activePlayingChannel,
       isMuted: tvState.isMuted,
       scaleMode: tvState.scaleMode,
-      isPlaying: tvState.isPlaying,
+      isPlaying: !isPlaylistLocked && tvState.isPlaying,
       onErrorChanged: (hasError) {
         if (mounted && _hasPlayerError != hasError) {
           setState(() {
@@ -689,7 +698,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           _exitFullscreenPortrait(tvState);
           return;
         }
-        if (tvState.isPlaying) {
+        if (tvState.isPlaying && tvState.autoPipOnBack) {
           // While browsing in portrait with active video, Back key smoothly floats to PiP!
           tvState.enterSystemPip(context: context);
           return;
@@ -742,16 +751,13 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                 child: Stack(
                   children: [
                     Positioned.fill(child: playerWidget),
-                    if (tvState.isPlaying && !_hasPlayerError)
-                      Positioned.fill(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onTap: () => tvState.togglePlayPause(),
-                          onDoubleTap: () => _enterFullscreenLandscape(tvState),
-                        ),
-                      ),
                     if (!_hasPlayerError)
-                      _buildMobilePlayerOverlay(context, tvState),
+                      VlcMobilePlayerOverlay(
+                        tvState: tvState,
+                        isFullscreen: false,
+                        onToggleFullscreen: () =>
+                            _enterFullscreenLandscape(tvState),
+                      ),
                   ],
                 ),
               ),
@@ -764,57 +770,11 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                 child: Column(
                   children: [
                     _buildTopBar(context, tvState, true),
-                    _buildMobileCategoriesRow(context, tvState),
+                    if (_mobileNavIndex == 0)
+                      _buildMobileCategoriesRow(context, tvState),
                     const Divider(color: TvTheme.borderSubtle, height: 1),
-                    Expanded(
-                      child: tvState.viewMode == TvViewMode.epgGrid
-                          ? EpgGridView(tvState: tvState)
-                          : tvState.viewMode == TvViewMode.bottomScrollList
-                          ? Column(
-                              children: [
-                                Expanded(
-                                  child: EpgDetailPanel(
-                                    channel: tvState.selectedChannel,
-                                    currentProgram: tvState.currentProgram,
-                                    upcomingPrograms: tvState.upcomingPrograms,
-                                    onToggleFavorite: () {
-                                      final ch = tvState.selectedChannel;
-                                      if (ch != null) {
-                                        tvState.toggleFavorite(ch);
-                                      }
-                                    },
-                                    onToggleFullscreen: () =>
-                                        _enterFullscreenLandscape(tvState),
-                                  ),
-                                ),
-                                // const Divider(
-                                //   color: TvTheme.borderSubtle,
-                                //   height: 1,
-                                // ),
-                                BottomChannelScrollListWidget(
-                                  tvState: tvState,
-                                  isStandalone: true,
-                                ),
-                              ],
-                            )
-                          : Column(
-                              children: [
-                                Expanded(
-                                  child: _buildChannelsColumn(
-                                    context,
-                                    tvState,
-                                    isMobile: true,
-                                  ),
-                                ),
-                                if (tvState.showBottomChannelList)
-                                  BottomChannelScrollListWidget(
-                                    tvState: tvState,
-                                    onClose: () =>
-                                        tvState.setBottomChannelList(false),
-                                  ),
-                              ],
-                            ),
-                    ),
+                    Expanded(child: _buildMobileTabBody(context, tvState)),
+                    _buildMobileBottomNav(context, tvState),
                   ],
                 ),
               ),
@@ -828,15 +788,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     return Stack(
       children: [
         Positioned.fill(child: playerWidget),
-        if (tvState.isPlaying && !_hasPlayerError)
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () {
-                _triggerOsd();
-              },
-              onDoubleTap: () => _exitFullscreenPortrait(tvState),
-            ),
+        if (!tvState.showBottomChannelList && !_hasPlayerError)
+          VlcMobilePlayerOverlay(
+            tvState: tvState,
+            isFullscreen: true,
+            onToggleFullscreen: () => _exitFullscreenPortrait(tvState),
+            onOpenChannels: () => tvState.toggleBottomChannelList(),
           ),
         if (tvState.showBottomChannelList)
           Positioned(
@@ -848,348 +805,89 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               onClose: () => tvState.setBottomChannelList(false),
             ),
           ),
-        if (_showOsdInFullscreen &&
-            !tvState.showBottomChannelList &&
-            !_hasPlayerError)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: PlayerControlsOsd(
-              channel: tvState.activePlayingChannel,
-              currentProgram: tvState.currentProgram,
-              tvState: tvState,
-              onOpenGuide: () => _exitFullscreenPortrait(tvState),
-            ),
-          ),
-        if (!_showOsdInFullscreen &&
-            !tvState.showBottomChannelList &&
-            tvState.isVodStream)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 3,
-            child: LinearProgressIndicator(
-              value: tvState.playbackProgressFraction,
-              backgroundColor: Colors.black.withValues(alpha: 0.4),
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                TvTheme.primaryAccent,
-              ),
-            ),
-          ),
-        if (!_showOsdInFullscreen && !tvState.showBottomChannelList)
-          Positioned(
-            top: 12,
-            left: 12,
-            child: SafeArea(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkWell(
-                    onTap: () => _exitFullscreenPortrait(tvState),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.white24, width: 1),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.arrow_back_rounded,
-                            size: 16,
-                            color: Colors.white,
-                          ),
-                          SizedBox(width: 4),
-                          Text(
-                            'Guide',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () => tvState.toggleBottomChannelList(),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: tvState.showBottomChannelList
-                              ? TvTheme.primaryAccent
-                              : Colors.white24,
-                          width: 1,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.view_carousel_rounded,
-                            size: 16,
-                            color: tvState.showBottomChannelList
-                                ? TvTheme.primaryAccent
-                                : Colors.white,
-                          ),
-                          const SizedBox(width: 4),
-                          const Text(
-                            'Channels',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+      ],
+    );
+  }
+
+  Widget _buildMobileTabBody(BuildContext context, TvStateProvider tvState) {
+    if (_mobileNavIndex == 1) {
+      return EpgGridView(tvState: tvState);
+    }
+    if (_mobileNavIndex == 3) {
+      return const RecordingsScreen(isEmbedded: true);
+    }
+    return Column(
+      children: [
+        Expanded(child: _buildChannelsColumn(context, tvState, isMobile: true)),
+        if (tvState.showBottomChannelList)
+          BottomChannelScrollListWidget(
+            tvState: tvState,
+            onClose: () => tvState.setBottomChannelList(false),
           ),
       ],
     );
   }
 
-  Widget _buildMobilePlayerOverlay(
-    BuildContext context,
-    TvStateProvider tvState,
-  ) {
-    final channel = tvState.activePlayingChannel;
-    return Positioned.fill(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // Top Controls Bar with Gradient
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.8),
-                  Colors.transparent,
-                ],
-              ),
+  Widget _buildMobileBottomNav(BuildContext context, TvStateProvider tvState) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: TvTheme.surface,
+        border: Border(top: BorderSide(color: TvTheme.borderSubtle)),
+      ),
+      child: NavigationBar(
+        height: 58,
+        backgroundColor: TvTheme.surface,
+        indicatorColor: TvTheme.primary.withValues(alpha: 0.22),
+        selectedIndex: _mobileNavIndex,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        onDestinationSelected: (idx) {
+          setState(() => _mobileNavIndex = idx);
+          if (idx == 0) {
+            if (tvState.isFavoritesOnly) tvState.toggleFavoritesFilter();
+            tvState.setViewMode(TvViewMode.quickOverlay);
+          } else if (idx == 1) {
+            tvState.setViewMode(TvViewMode.epgGrid);
+          } else if (idx == 2) {
+            if (!tvState.isFavoritesOnly) tvState.toggleFavoritesFilter();
+            tvState.setViewMode(TvViewMode.quickOverlay);
+          }
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.live_tv_outlined, size: 20),
+            selectedIcon: Icon(
+              Icons.live_tv_rounded,
+              size: 20,
+              color: TvTheme.primaryAccent,
             ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: tvState.isVodStream
-                        ? const LinearGradient(
-                            colors: [Color(0xFF8B5CF6), Color(0xFF06B6D4)],
-                          )
-                        : null,
-                    color: tvState.isVodStream ? null : Colors.redAccent,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    tvState.isVodStream ? 'VOD' : 'LIVE',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    channel != null
-                        ? '#${channel.channelNumber} ${channel.name}'
-                        : 'Live TV',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      shadows: [Shadow(color: Colors.black, blurRadius: 4)],
-                    ),
-                  ),
-                ),
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  icon: Icon(
-                    tvState.isMuted
-                        ? Icons.volume_off_rounded
-                        : Icons.volume_up_rounded,
-                    color: tvState.isMuted ? Colors.redAccent : Colors.white,
-                    size: 18,
-                  ),
-                  tooltip: tvState.isMuted ? 'Unmute' : 'Mute',
-                  onPressed: () => tvState.toggleMute(),
-                ),
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  icon: const Icon(
-                    Icons.picture_in_picture_alt_rounded,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  tooltip: 'Picture-in-Picture',
-                  onPressed: () => tvState.enterSystemPip(context: context),
-                ),
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  icon: Icon(
-                    tvState.showBottomChannelList
-                        ? Icons.view_carousel_rounded
-                        : Icons.view_carousel_outlined,
-                    color: tvState.showBottomChannelList
-                        ? TvTheme.primaryAccent
-                        : Colors.white,
-                    size: 18,
-                  ),
-                  tooltip: 'Bottom Channels',
-                  onPressed: () => tvState.toggleBottomChannelList(),
-                ),
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  icon: const Icon(
-                    Icons.fullscreen_rounded,
-                    color: Colors.white,
-                    size: 22,
-                  ),
-                  tooltip: 'Fullscreen',
-                  onPressed: () => _enterFullscreenLandscape(tvState),
-                ),
-              ],
-            ),
+            label: 'Channels',
           ),
-
-          // VOD Progress Bar for Mobile portrait player
-          if (tvState.isVodStream)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: Row(
-                children: [
-                  Text(
-                    tvState.formattedPlaybackPosition,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      shadows: [Shadow(color: Colors.black, blurRadius: 4)],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: LinearProgressIndicator(
-                        value: tvState.playbackProgressFraction,
-                        backgroundColor: Colors.white24,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          TvTheme.primaryAccent,
-                        ),
-                        minHeight: 3.5,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    tvState.formattedPlaybackDuration,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      shadows: [Shadow(color: Colors.black, blurRadius: 4)],
-                    ),
-                  ),
-                ],
-              ),
+          NavigationDestination(
+            icon: Icon(Icons.grid_view_outlined, size: 20),
+            selectedIcon: Icon(
+              Icons.grid_view_rounded,
+              size: 20,
+              color: TvTheme.primaryAccent,
             ),
-
-          // Bottom Quick Bar: Scale Mode & Play/Pause indicator
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.75),
-                  Colors.transparent,
-                ],
-              ),
+            label: 'Guide',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.star_outline_rounded, size: 20),
+            selectedIcon: Icon(
+              Icons.star_rounded,
+              size: 20,
+              color: Colors.amberAccent,
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                InkWell(
-                  onTap: () => tvState.cycleScaleMode(),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: Colors.white24, width: 0.5),
-                    ),
-                    child: Text(
-                      tvState.scaleMode.name.toUpperCase(),
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: () => tvState.togglePlayPause(),
-                  child: Icon(
-                    tvState.isPlaying
-                        ? Icons.pause_circle_outline_rounded
-                        : Icons.play_circle_outline_rounded,
-                    color: Colors.white70,
-                    size: 20,
-                  ),
-                ),
-              ],
+            label: 'Favorites',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.fiber_smart_record_outlined, size: 20),
+            selectedIcon: Icon(
+              Icons.fiber_smart_record_rounded,
+              size: 20,
+              color: Colors.redAccent,
             ),
+            label: 'DVR',
           ),
         ],
       ),
@@ -1215,19 +913,37 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         children: [
           // 1. FULL BACKGROUND VIDEO PLAYER (when not in floating PiP mode)
           if (!isFloatingPip) Positioned.fill(child: playerWidget),
-          // 1.1 TRANSPARENT GESTURE DETECTOR ON TOP OF VIDEO
-          if (!isFloatingPip &&
+          // 1.1 TRANSPARENT GESTURE DETECTOR ON TOP OF VIDEO (Desktop / TV / Tablet)
+          if (!isMobile &&
+              !isFloatingPip &&
               !tvState.isEpgOverlayVisible &&
-              tvState.isPlaying &&
               !_hasPlayerError)
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: () {
-                  _triggerOsd();
+                  if (_showOsdInFullscreen) {
+                    _osdHideTimer?.cancel();
+                    setState(() => _showOsdInFullscreen = false);
+                  } else {
+                    _triggerOsd();
+                  }
                 },
                 onDoubleTap: () => _toggleFullscreenOrientation(tvState),
               ),
+            ),
+
+          // 1.2 VLC-STYLE MOBILE FULLSCREEN OVERLAY (Phone Landscape)
+          if (isMobile &&
+              !isFloatingPip &&
+              !tvState.isEpgOverlayVisible &&
+              !tvState.showBottomChannelList &&
+              !_hasPlayerError)
+            VlcMobilePlayerOverlay(
+              tvState: tvState,
+              isFullscreen: true,
+              onToggleFullscreen: () => _exitFullscreenPortrait(tvState),
+              onOpenChannels: () => tvState.toggleBottomChannelList(),
             ),
 
           // 2. OVERLAY HUD & TV GUIDE
@@ -1273,10 +989,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                               ),
                             ],
                           )
-                        : isTablet
+                        : (isTablet || isMobile)
                         ? Column(
                             children: [
-                              // Tablet Category Chips Row
+                              // Mobile / Tablet Category Chips Row
                               _buildMobileCategoriesRow(context, tvState),
 
                               const Divider(
@@ -1285,41 +1001,51 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                               ),
 
                               Expanded(
-                                child: Row(
-                                  children: [
-                                    // Channels Column
-                                    _buildChannelsColumn(
-                                      context,
-                                      tvState,
-                                      width: 330,
-                                      isMobile: false,
-                                    ),
+                                child: isMobile
+                                    ? _buildChannelsColumn(
+                                        context,
+                                        tvState,
+                                        isMobile: true,
+                                      )
+                                    : Row(
+                                        children: [
+                                          // Channels Column
+                                          _buildChannelsColumn(
+                                            context,
+                                            tvState,
+                                            width: 330,
+                                            isMobile: false,
+                                          ),
 
-                                    const VerticalDivider(
-                                      color: TvTheme.borderSubtle,
-                                      width: 1,
-                                    ),
+                                          const VerticalDivider(
+                                            color: TvTheme.borderSubtle,
+                                            width: 1,
+                                          ),
 
-                                    // EPG Details & Schedule
-                                    Expanded(
-                                      child: EpgDetailPanel(
-                                        channel: tvState.selectedChannel,
-                                        currentProgram: tvState.currentProgram,
-                                        upcomingPrograms:
-                                            tvState.upcomingPrograms,
-                                        onToggleFavorite: () {
-                                          if (tvState.selectedChannel != null) {
-                                            tvState.toggleFavorite(
-                                              tvState.selectedChannel!,
-                                            );
-                                          }
-                                        },
-                                        onToggleFullscreen: () =>
-                                            _enterFullscreenLandscape(tvState),
+                                          // EPG Details & Schedule
+                                          Expanded(
+                                            child: EpgDetailPanel(
+                                              channel: tvState.selectedChannel,
+                                              currentProgram:
+                                                  tvState.currentProgram,
+                                              upcomingPrograms:
+                                                  tvState.upcomingPrograms,
+                                              onToggleFavorite: () {
+                                                if (tvState.selectedChannel !=
+                                                    null) {
+                                                  tvState.toggleFavorite(
+                                                    tvState.selectedChannel!,
+                                                  );
+                                                }
+                                              },
+                                              onToggleFullscreen: () =>
+                                                  _enterFullscreenLandscape(
+                                                    tvState,
+                                                  ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ),
-                                  ],
-                                ),
                               ),
                             ],
                           )
@@ -1388,8 +1114,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               ),
             ),
 
-          // 5. ON-SCREEN DISPLAY (OSD) IN FULLSCREEN MODE
-          if (!tvState.isEpgOverlayVisible &&
+          // 5. ON-SCREEN DISPLAY (OSD) IN FULLSCREEN MODE (Desktop / TV / Tablet)
+          if (!isMobile &&
+              !tvState.isEpgOverlayVisible &&
               _showOsdInFullscreen &&
               !tvState.showBottomChannelList &&
               !_hasPlayerError)
@@ -1406,7 +1133,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
 
           // 5.1 SUBTLE VOD PROGRESS LINE WHEN OSD IS HIDDEN
-          if (!tvState.isEpgOverlayVisible &&
+          if (!isMobile &&
+              !tvState.isEpgOverlayVisible &&
               !_showOsdInFullscreen &&
               !tvState.showBottomChannelList &&
               !_hasPlayerError &&
@@ -1812,50 +1540,26 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                     },
                   ),
 
-                  // View Mode Toggle (List vs Grid vs Bottom Scroll List)
+                  // Settings Screen
                   IconButton(
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
                       minWidth: 36,
                       minHeight: 36,
                     ),
-                    icon: Icon(
-                      tvState.viewMode == TvViewMode.bottomScrollList
-                          ? Icons.view_carousel_rounded
-                          : tvState.viewMode == TvViewMode.epgGrid
-                          ? Icons.view_list_rounded
-                          : Icons.grid_view_rounded,
+                    icon: const Icon(
+                      Icons.settings_outlined,
                       size: 20,
-                      color: tvState.viewMode == TvViewMode.bottomScrollList
-                          ? TvTheme.primaryAccent
-                          : Colors.white70,
+                      color: Colors.white70,
                     ),
-                    tooltip: tvState.viewMode == TvViewMode.bottomScrollList
-                        ? 'Bottom Scroll List'
-                        : tvState.viewMode == TvViewMode.epgGrid
-                        ? 'List View'
-                        : 'EPG Grid',
-                    onPressed: () => tvState.cycleViewMode(),
-                  ),
-
-                  // Bottom Channel Scroll List Toggle
-                  IconButton(
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    icon: Icon(
-                      tvState.showBottomChannelList
-                          ? Icons.view_carousel_rounded
-                          : Icons.view_carousel_outlined,
-                      size: 20,
-                      color: tvState.showBottomChannelList
-                          ? TvTheme.primaryAccent
-                          : Colors.white70,
-                    ),
-                    tooltip: 'Bottom Channel Scroll List',
-                    onPressed: () => tvState.toggleBottomChannelList(),
+                    tooltip: 'Settings',
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const SettingsScreen(),
+                        ),
+                      );
+                    },
                   ),
 
                   // Fullscreen Video Toggle
@@ -1872,165 +1576,6 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                     ),
                     tooltip: 'Fullscreen Video',
                     onPressed: () => _enterFullscreenLandscape(tvState),
-                  ),
-
-                  // More Options Menu
-                  PopupMenuButton<String>(
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    icon: const Icon(
-                      Icons.more_vert_rounded,
-                      size: 20,
-                      color: Colors.white70,
-                    ),
-                    color: TvTheme.surfaceElevated,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    onSelected: (val) {
-                      switch (val) {
-                        case 'recordings':
-                          showDialog(
-                            context: context,
-                            builder: (_) => const RecordingsScreen(),
-                          );
-                          break;
-                        case 'settings':
-                          showDialog(
-                            context: context,
-                            builder: (_) => const StreamSettingsDialog(),
-                          );
-                          break;
-                        case 'pip':
-                          tvState.enterSystemPip(context: context);
-                          break;
-                        case 'playlists':
-                          showDialog(
-                            context: context,
-                            builder: (_) => const PlaylistManagerDialog(),
-                          );
-                          break;
-                        case 'bottom_channels':
-                          tvState.toggleBottomChannelList();
-                          break;
-                        case 'fullscreen':
-                          _toggleFullscreenOrientation(tvState);
-                          break;
-                      }
-                    },
-                    itemBuilder: (ctx) => [
-                      PopupMenuItem(
-                        value: 'recordings',
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.fiber_smart_record_rounded,
-                              size: 18,
-                              color: Colors.redAccent,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              tvState.isCurrentChannelRecording
-                                  ? 'Recordings (1 REC)'
-                                  : 'DVR & Recordings',
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'pip',
-                        child: Row(
-                          children: [
-                            Icon(
-                              tvState.isPipMode
-                                  ? Icons.picture_in_picture_alt_rounded
-                                  : Icons.picture_in_picture_rounded,
-                              size: 18,
-                              color: TvTheme.primaryAccent,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              tvState.isPipMode
-                                  ? 'Background Player'
-                                  : 'Picture-in-Picture (PiP)',
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'settings',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.tune_rounded,
-                              size: 18,
-                              color: Colors.white70,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Stream Settings',
-                              style: TextStyle(fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'playlists',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.playlist_play_rounded,
-                              size: 18,
-                              color: TvTheme.primaryAccent,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Manage Playlists...',
-                              style: TextStyle(fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'bottom_channels',
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.view_carousel_rounded,
-                              size: 18,
-                              color: TvTheme.primaryAccent,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              tvState.showBottomChannelList
-                                  ? 'Hide Bottom Channel Bar'
-                                  : 'Show Bottom Channel Bar',
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const PopupMenuDivider(),
-                      const PopupMenuItem(
-                        value: 'fullscreen',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.fullscreen_rounded,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Hide Guide (Fullscreen)',
-                              style: TextStyle(fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
@@ -2294,6 +1839,15 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                       color: TvTheme.surfaceElevated,
                       onSelected: (p) async {
                         if (p != null) {
+                          if (tvState.isPlaylistCurrentlyLocked(p.id)) {
+                            final ok = await ParentalLockService.promptUnlock(
+                              context,
+                              tvState,
+                              title: p.name,
+                            );
+                            if (!ok || !context.mounted) return;
+                            tvState.markPlaylistUnlocked(p.id!);
+                          }
                           await tvState.switchPlaylist(p);
                           if (context.mounted) {
                             TvToast.success(context, 'Switched to "${p.name}"');
@@ -2345,6 +1899,47 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                           ),
                         ),
                         const PopupMenuDivider(),
+                        if (tvState.selectedPlaylist != null)
+                          PopupMenuItem(
+                            onTap: () {
+                              final pl = tvState.selectedPlaylist!;
+                              Future.delayed(Duration.zero, () async {
+                                try {
+                                  final count = await tvState.refreshPlaylist(
+                                    pl,
+                                  );
+                                  if (context.mounted) {
+                                    TvToast.success(
+                                      context,
+                                      'Synced "${pl.name}" ($count channels)',
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    TvToast.error(context, 'Sync failed: $e');
+                                  }
+                                }
+                              });
+                            },
+                            child: const Row(
+                              children: [
+                                Icon(
+                                  Icons.refresh_rounded,
+                                  size: 16,
+                                  color: Colors.greenAccent,
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Sync Active Playlist',
+                                  style: TextStyle(
+                                    color: Colors.greenAccent,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         PopupMenuItem(
                           onTap: () {
                             Future.delayed(Duration.zero, () {
@@ -2438,6 +2033,21 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                 context: context,
                 builder: (_) => const StreamSettingsDialog(initialTabIndex: 0),
               );
+            },
+          ),
+
+          // Dedicated App Settings
+          IconButton(
+            tooltip: 'App Settings',
+            icon: const Icon(
+              Icons.settings_outlined,
+              color: Colors.white,
+              size: 23,
+            ),
+            onPressed: () {
+              Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
             },
           ),
 
@@ -2676,7 +2286,71 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     bool isMobile = false,
   }) {
     Widget content;
-    if (tvState.isLoading) {
+    if (tvState.selectedPlaylist != null &&
+        tvState.isPlaylistCurrentlyLocked(tvState.selectedPlaylist!.id)) {
+      final pl = tvState.selectedPlaylist!;
+      content = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: Colors.amberAccent.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.lock_rounded,
+                  size: 30,
+                  color: Colors.amberAccent,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                '"${pl.name}" is Locked',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Authenticate with biometrics or your Parental PIN to view channels.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: TvTheme.textMuted),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: TvTheme.primary,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                onPressed: () async {
+                  final ok = await ParentalLockService.promptUnlock(
+                    context,
+                    tvState,
+                    title: pl.name,
+                  );
+                  if (ok) {
+                    tvState.markPlaylistUnlocked(pl.id!);
+                  }
+                },
+                icon: const Icon(Icons.lock_open_rounded, size: 18),
+                label: const Text('Unlock Playlist'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else if (tvState.isLoading) {
       content = const Center(
         child: CircularProgressIndicator(color: TvTheme.primary),
       );

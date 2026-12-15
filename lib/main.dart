@@ -11,8 +11,12 @@ import 'ui/theme.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   setupHttpOverrides();
+  if (!AppPlatform.isWeb) {
+    try {
+      MediaKit.ensureInitialized();
+    } catch (_) {}
+  }
   if (AppPlatform.isDesktop) {
-    MediaKit.ensureInitialized();
     await windowManager.ensureInitialized();
     await windowManager.setMinimumSize(const Size(800, 500));
   }

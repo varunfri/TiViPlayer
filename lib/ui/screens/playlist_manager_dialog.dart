@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import '../../models/playlist.dart';
 import '../../providers/tv_state_provider.dart';
 import '../../services/epg_parser.dart';
+import '../../services/parental_lock_service.dart';
 import '../../ui/theme.dart';
 import '../widgets/tv_toast.dart';
 
@@ -144,6 +145,31 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
     } catch (e) {
       if (mounted) {
         TvToast.error(context, 'EPG file selection notice: $e');
+      }
+    }
+  }
+
+  Future<void> _refreshPlaylistChannels(Playlist playlist) async {
+    final pid = playlist.id;
+    if (pid == null) return;
+
+    setState(() => _syncingPlaylistIds.add(pid));
+    final tvState = context.read<TvStateProvider>();
+    try {
+      final count = await tvState.refreshPlaylist(playlist);
+      if (mounted) {
+        TvToast.success(
+          context,
+          'Refreshed "${playlist.name}" ($count channels)',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        TvToast.error(context, 'Playlist sync failed: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _syncingPlaylistIds.remove(pid));
       }
     }
   }
@@ -653,8 +679,45 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
     );
   }
 
+  Future<void> _togglePlaylistLock(Playlist playlist) async {
+    final pid = playlist.id;
+    if (pid == null) return;
+    final tvState = context.read<TvStateProvider>();
+    final currentlyLocked = tvState.isPlaylistLocked(pid);
+
+    if (currentlyLocked) {
+      final ok = await ParentalLockService.promptUnlock(
+        context,
+        tvState,
+        title: 'Unlock "${playlist.name}"',
+      );
+      if (!ok || !mounted) return;
+      tvState.setPlaylistLocked(pid, false);
+      TvToast.info(context, 'Unlocked "${playlist.name}"');
+    } else {
+      if (!tvState.hasParentalPin) {
+        final pin = await ParentalLockService.promptSetPin(context);
+        if (pin == null || !mounted) return;
+        tvState.setParentalPin(pin);
+      }
+      tvState.setPlaylistLocked(pid, true);
+      if (mounted) {
+        TvToast.success(context, 'Locked "${playlist.name}"');
+      }
+    }
+  }
+
   Future<void> _switchToPlaylist(Playlist playlist) async {
     final tvState = context.read<TvStateProvider>();
+    if (tvState.isPlaylistCurrentlyLocked(playlist.id)) {
+      final ok = await ParentalLockService.promptUnlock(
+        context,
+        tvState,
+        title: playlist.name,
+      );
+      if (!ok || !mounted) return;
+      tvState.markPlaylistUnlocked(playlist.id!);
+    }
     final nav = Navigator.of(context);
     await tvState.switchPlaylist(playlist);
     if (!mounted) return;
@@ -1185,7 +1248,7 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                           ),
                         ),
 
-                        // Action Buttons: Quick Sync + Popup Menu
+                        // Action Buttons: Refresh Playlist + Quick EPG Sync + Popup Menu
                         if (isSyncingThis)
                           const Padding(
                             padding: EdgeInsets.symmetric(horizontal: 8),
@@ -1198,17 +1261,28 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                               ),
                             ),
                           )
-                        else if (playlist.epgUrl != null &&
-                            playlist.epgUrl!.isNotEmpty)
+                        else ...[
                           IconButton(
                             icon: const Icon(
-                              Icons.sync_rounded,
-                              size: 19,
-                              color: TvTheme.primaryAccent,
+                              Icons.refresh_rounded,
+                              size: 20,
+                              color: Colors.greenAccent,
                             ),
-                            tooltip: 'Sync EPG Now',
-                            onPressed: () => _quickSyncEpg(playlist),
+                            tooltip: 'Sync / Refresh Playlist',
+                            onPressed: () => _refreshPlaylistChannels(playlist),
                           ),
+                          if (playlist.epgUrl != null &&
+                              playlist.epgUrl!.isNotEmpty)
+                            IconButton(
+                              icon: const Icon(
+                                Icons.sync_rounded,
+                                size: 19,
+                                color: TvTheme.primaryAccent,
+                              ),
+                              tooltip: 'Sync EPG Now',
+                              onPressed: () => _quickSyncEpg(playlist),
+                            ),
+                        ],
 
                         PopupMenuButton<String>(
                           icon: const Icon(
@@ -1223,7 +1297,11 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                             side: const BorderSide(color: Color(0xFF2E3448)),
                           ),
                           onSelected: (value) {
-                            if (value == 'rename') {
+                            if (value == 'sync_playlist') {
+                              _refreshPlaylistChannels(playlist);
+                            } else if (value == 'toggle_lock') {
+                              _togglePlaylistLock(playlist);
+                            } else if (value == 'rename') {
                               _showRenameDialog(playlist);
                             } else if (value == 'epg') {
                               _showEpgDialog(playlist);
@@ -1232,6 +1310,50 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                             }
                           },
                           itemBuilder: (ctx) => [
+                            PopupMenuItem(
+                              value: 'toggle_lock',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    tvState.isPlaylistLocked(playlist.id)
+                                        ? Icons.lock_open_rounded
+                                        : Icons.lock_rounded,
+                                    size: 16,
+                                    color: Colors.amberAccent,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    tvState.isPlaylistLocked(playlist.id)
+                                        ? 'Remove Parental Lock'
+                                        : 'Lock Playlist',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: 'sync_playlist',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.refresh_rounded,
+                                    size: 16,
+                                    color: Colors.greenAccent,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text(
+                                    'Sync Playlist Channels',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                             const PopupMenuItem(
                               value: 'rename',
                               child: Row(

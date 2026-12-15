@@ -534,6 +534,72 @@ class DatabaseService {
     });
   }
 
+  /// Atomically replaces groups and channels for an existing playlist while
+  /// preserving favorite flags matched by stream URL.
+  Future<int> replacePlaylistChannels({
+    required int playlistId,
+    required Map<String, List<Channel>> groupedChannels,
+  }) async {
+    final db = await database;
+    int totalInserted = 0;
+    await db.transaction((txn) async {
+      final favRows = await txn.query(
+        'channels',
+        columns: ['stream_url'],
+        where: 'playlist_id = ? AND is_favorite = 1',
+        whereArgs: [playlistId],
+      );
+      final favoriteUrls = favRows
+          .map((r) => r['stream_url'] as String?)
+          .whereType<String>()
+          .toSet();
+
+      await txn.delete(
+        'channels',
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+      );
+      await txn.delete(
+        'channel_groups',
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+      );
+
+      int groupOrder = 0;
+      int globalChannelNum = 1;
+
+      for (final entry in groupedChannels.entries) {
+        final groupId = await txn.insert('channel_groups', {
+          'playlist_id': playlistId,
+          'name': entry.key,
+          'sort_order': groupOrder++,
+          'is_hidden': 0,
+        });
+
+        final batch = txn.batch();
+        for (final ch in entry.value) {
+          final isFav = favoriteUrls.contains(ch.streamUrl) ? 1 : 0;
+          batch.insert('channels', {
+            'playlist_id': playlistId,
+            'group_id': groupId,
+            'channel_number': globalChannelNum++,
+            'name': ch.name,
+            'stream_url': ch.streamUrl,
+            'logo_url': ch.logoUrl,
+            'tvg_id': ch.tvgId,
+            'is_favorite': isFav,
+            'is_hidden': 0,
+            'catchup_days': ch.catchupDays,
+            'sort_order': ch.sortOrder,
+          });
+          totalInserted++;
+        }
+        await batch.commit(noResult: true);
+      }
+    });
+    return totalInserted;
+  }
+
   // --- RECORDINGS OPERATIONS ---
   Future<int> insertRecording(RecordingItem item) async {
     final db = await database;

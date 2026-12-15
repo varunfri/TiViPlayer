@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
 class TvTheme {
-  static const Color background = Color(0xFF090A0E);
-  static const Color surface = Color(0xFF13151B);
-  static const Color surfaceElevated = Color(0xFF1C1F28);
-  static const Color surfaceFocus = Color(0xFF262A36);
-  static const Color primary = Color(0xFF3B82F6);
-  static const Color primaryAccent = Color(0xFF60A5FA);
-  static const Color accentGold = Color(0xFFF59E0B);
+  static const Color background = Color(0xFF0D0F14);
+  static const Color surface = Color(0xFF151820);
+  static const Color surfaceElevated = Color(0xFF1D212B);
+  static const Color surfaceFocus = Color(0xFF282D3A);
+  static const Color primary = Color(0xFFFC5C00);
+  static const Color primaryAccent = Color(0xFFF97316);
+  static const Color accentGold = Color(0xFFFB923C);
   static const Color textMuted = Color(0xFF94A3B8);
   static const Color textBright = Color(0xFFF8FAFC);
-  static const Color borderSubtle = Color(0xFF2E3440);
+  static const Color borderSubtle = Color(0xFF2B303E);
 
   static ThemeData get themeData {
     return ThemeData(
