@@ -61,6 +61,7 @@ dependencies:
   screen_retriever: ^0.2.2
   local_auth: ^3.0.3
   package_info_plus: ^10.2.2
+  volume_controller: ^3.7.1
 
 dev_dependencies:
   flutter_test:

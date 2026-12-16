@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' hide Playlist;
 import '../../providers/tv_state_provider.dart';
+import '../../services/device_volume_service.dart';
 import '../screens/settings_screen.dart';
 import '../screens/stream_settings_dialog.dart';
 import '../theme.dart';
@@ -32,6 +33,8 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
 
   // VLC-style gesture state
   double _softwareBrightness = 1.0; // 0.15 .. 1.0
+  double _deviceVolume = 0.5;
+  bool _loadingVolume = false;
   String? _gestureLabel;
   IconData? _gestureIcon;
   double? _gestureValue;
@@ -153,6 +156,16 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
                 if (_isLocked) return;
                 widget.onToggleFullscreen();
               },
+              onVerticalDragStart: (details) async {
+                if (_isLocked || !tvState.mobileGesturesEnabled) return;
+                final isRight =
+                    details.localPosition.dx >= constraints.maxWidth / 2;
+                if (isRight && !_loadingVolume) {
+                  _loadingVolume = true;
+                  _deviceVolume = await DeviceVolumeService.getVolume();
+                  _loadingVolume = false;
+                }
+              },
               onVerticalDragUpdate: (details) {
                 if (_isLocked || !tvState.mobileGesturesEnabled) return;
                 final h = constraints.maxHeight;
@@ -172,14 +185,14 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
                     _softwareBrightness,
                   );
                 } else {
-                  final nextVol = (tvState.volume + delta).clamp(0.0, 1.0);
-                  tvState.setVolume(nextVol);
+                  _deviceVolume = (_deviceVolume + delta).clamp(0.0, 1.0);
+                  DeviceVolumeService.setVolume(_deviceVolume);
                   _showGestureHud(
-                    nextVol <= 0.01
+                    _deviceVolume <= 0.01
                         ? Icons.volume_off_rounded
                         : Icons.volume_up_rounded,
-                    '${(nextVol * 100).round()}%',
-                    nextVol,
+                    '${(_deviceVolume * 100).round()}%',
+                    _deviceVolume,
                   );
                 }
               },
@@ -408,16 +421,17 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
               ),
             ),
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(
-              Icons.picture_in_picture_alt_rounded,
-              color: Colors.white,
-              size: 20,
+          if (tvState.pipEnabled)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(
+                Icons.picture_in_picture_alt_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+              tooltip: 'Picture-in-Picture',
+              onPressed: () => tvState.enterSystemPip(context: context),
             ),
-            tooltip: 'Picture-in-Picture',
-            onPressed: () => tvState.enterSystemPip(context: context),
-          ),
           if (widget.isFullscreen)
             IconButton(
               visualDensity: VisualDensity.compact,

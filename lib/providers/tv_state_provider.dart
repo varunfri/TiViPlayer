@@ -19,6 +19,7 @@ import '../services/screen_wake_service.dart';
 import '../services/desktop_pip_service.dart';
 import '../services/app_platform.dart';
 import '../services/app_update_service.dart';
+import '../services/device_volume_service.dart';
 
 enum TvViewMode { quickOverlay, epgGrid, bottomScrollList }
 
@@ -77,6 +78,7 @@ class TvStateProvider extends ChangeNotifier {
   bool _mobileGesturesEnabled = true;
   int _osdTimeoutSeconds = 4;
   bool _autoPipOnBack = true;
+  bool _pipEnabled = true;
   bool _showChannelNumbers = true;
   bool _keepScreenAwake = true;
   Set<int> _lockedPlaylistIds = {};
@@ -236,6 +238,7 @@ class TvStateProvider extends ChangeNotifier {
   bool get mobileGesturesEnabled => _mobileGesturesEnabled;
   int get osdTimeoutSeconds => _osdTimeoutSeconds;
   bool get autoPipOnBack => _autoPipOnBack;
+  bool get pipEnabled => _pipEnabled;
   bool get showChannelNumbers => _showChannelNumbers;
   bool get keepScreenAwake => _keepScreenAwake;
   bool get hasParentalPin => _parentalPin != null && _parentalPin!.length == 4;
@@ -273,6 +276,7 @@ class TvStateProvider extends ChangeNotifier {
   /// Triggers system-wide Picture-in-Picture on Android (floating outside app over other apps),
   /// or Desktop Picture-in-Picture on macOS / Windows / Linux (always-on-top compact window over other apps).
   Future<void> enterSystemPip({BuildContext? context}) async {
+    if (!_pipEnabled) return;
     // If no channel is currently playing, start the selected or first channel so PiP displays live content
     if (_activePlayingChannel == null && _channels.isNotEmpty) {
       playChannel(_selectedChannel ?? _channels.first);
@@ -367,7 +371,7 @@ class TvStateProvider extends ChangeNotifier {
     final shouldKeepAwake = _activePlayingChannel != null && _isPlaying;
     ScreenWakeService.keepScreenOn(shouldKeepAwake);
 
-    if (shouldKeepAwake) {
+    if (shouldKeepAwake && _pipEnabled) {
       final ratio = getAspectRatioForScaleMode();
       SystemPipService.setAutoEnterPip(
         true,
@@ -381,11 +385,13 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   void togglePipMode() {
+    if (!_pipEnabled) return;
     _isPipMode = !_isPipMode;
     notifyListeners();
   }
 
   void setPipMode(bool val) {
+    if (!_pipEnabled && val) return;
     _isPipMode = val;
     notifyListeners();
   }
@@ -642,6 +648,20 @@ class TvStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setPipEnabled(bool enabled) {
+    _pipEnabled = enabled;
+    if (!enabled) {
+      _isPipMode = false;
+      if (_isDesktopPip && AppPlatform.isDesktop) {
+        toggleDesktopPip().ignore();
+      }
+    }
+    _updateNativePipAutoEnter();
+    _persistedSettings['pip_enabled'] = enabled ? '1' : '0';
+    _db.saveSetting('pip_enabled', enabled ? '1' : '0').ignore();
+    notifyListeners();
+  }
+
   void setShowChannelNumbers(bool show) {
     _showChannelNumbers = show;
     _persistedSettings['show_channel_numbers'] = show ? '1' : '0';
@@ -851,6 +871,9 @@ class TvStateProvider extends ChangeNotifier {
       }
       if (_persistedSettings.containsKey('auto_pip_on_back')) {
         _autoPipOnBack = _persistedSettings['auto_pip_on_back'] != '0';
+      }
+      if (_persistedSettings.containsKey('pip_enabled')) {
+        _pipEnabled = _persistedSettings['pip_enabled'] != '0';
       }
       if (_persistedSettings.containsKey('show_channel_numbers')) {
         _showChannelNumbers = _persistedSettings['show_channel_numbers'] != '0';
@@ -1863,6 +1886,12 @@ class TvStateProvider extends ChangeNotifier {
   void setVolume(double val) {
     _volume = val.clamp(0.0, 1.0);
     _isMuted = _volume == 0;
+    if (AppPlatform.isMobile) {
+      DeviceVolumeService.setVolume(_volume);
+      _activePlayer?.setVolume(_isMuted ? 0.0 : 100.0);
+    } else {
+      _activePlayer?.setVolume(_isMuted ? 0.0 : (_volume * 100.0));
+    }
     _persistedSettings['volume'] = _volume.toString();
     _persistedSettings['is_muted'] = _isMuted ? '1' : '0';
     _db.saveSettings({

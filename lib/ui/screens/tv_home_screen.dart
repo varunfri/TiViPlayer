@@ -714,7 +714,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           });
           return;
         }
-        if (tvState.isPlaying && tvState.autoPipOnBack) {
+        if (tvState.isPlaying && tvState.pipEnabled && tvState.autoPipOnBack) {
           // While browsing in portrait with active video, Back key smoothly floats to PiP!
           tvState.enterSystemPip(context: context);
           return;
@@ -2036,17 +2036,18 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           const SizedBox(width: 8),
 
           // Picture-in-Picture Toggle
-          IconButton(
-            tooltip: 'Picture-in-Picture (P)',
-            icon: Icon(
-              tvState.isPipMode
-                  ? Icons.picture_in_picture_alt_rounded
-                  : Icons.picture_in_picture_rounded,
-              color: tvState.isPipMode ? TvTheme.primaryAccent : Colors.white,
-              size: 24,
+          if (tvState.pipEnabled)
+            IconButton(
+              tooltip: 'Picture-in-Picture (P)',
+              icon: Icon(
+                tvState.isPipMode
+                    ? Icons.picture_in_picture_alt_rounded
+                    : Icons.picture_in_picture_rounded,
+                color: tvState.isPipMode ? TvTheme.primaryAccent : Colors.white,
+                size: 24,
+              ),
+              onPressed: () => tvState.enterSystemPip(context: context),
             ),
-            onPressed: () => tvState.enterSystemPip(context: context),
-          ),
 
           // Stream & Video Settings
           IconButton(

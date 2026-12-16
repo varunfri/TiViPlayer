@@ -227,7 +227,8 @@ class SettingsScreen extends StatelessWidget {
                     icon: Icons.touch_app_rounded,
                     iconColor: TvTheme.primaryAccent,
                     title: 'Touch Gestures',
-                    subtitle: 'Swipe left for brightness, right for volume',
+                    subtitle:
+                        'Swipe left for brightness, right for device volume',
                     value: tvState.mobileGesturesEnabled,
                     onChanged: tvState.setMobileGesturesEnabled,
                   ),
@@ -241,7 +242,16 @@ class SettingsScreen extends StatelessWidget {
                       'Hide player HUD after ${tvState.osdTimeoutSeconds}s',
                   onTap: () => _pickOsdTimeout(context, tvState),
                 ),
-                if (AppPlatform.isMobile) ...[
+                _divider(),
+                _buildSwitchTile(
+                  icon: Icons.picture_in_picture_rounded,
+                  iconColor: TvTheme.primaryAccent,
+                  title: 'Picture-in-Picture (PiP)',
+                  subtitle: 'Allow floating mini-player window',
+                  value: tvState.pipEnabled,
+                  onChanged: tvState.setPipEnabled,
+                ),
+                if (AppPlatform.isMobile && tvState.pipEnabled) ...[
                   _divider(),
                   _buildSwitchTile(
                     icon: Icons.picture_in_picture_alt_rounded,

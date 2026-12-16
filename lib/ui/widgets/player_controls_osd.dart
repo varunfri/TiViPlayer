@@ -594,15 +594,16 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                       onPressed: () => tvState.playNextChannel(),
                     ),
                   ],
-                  IconButton(
-                    icon: const Icon(
-                      Icons.picture_in_picture,
-                      color: Colors.white,
-                      size: 22,
+                  if (tvState.pipEnabled)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.picture_in_picture,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                      tooltip: 'Picture-in-Picture (P)',
+                      onPressed: () => tvState.enterSystemPip(context: context),
                     ),
-                    tooltip: 'Picture-in-Picture (P)',
-                    onPressed: () => tvState.enterSystemPip(context: context),
-                  ),
                   IconButton(
                     icon: Icon(
                       tvState.isMuted
@@ -841,11 +842,12 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                 ),
                 onPressed: () => tvState.cycleScaleMode(),
               ),
-              IconButton(
-                tooltip: 'Picture-in-Picture',
-                onPressed: () => tvState.enterSystemPip(context: context),
-                icon: const Icon(Icons.picture_in_picture),
-              ),
+              if (tvState.pipEnabled)
+                IconButton(
+                  tooltip: 'Picture-in-Picture',
+                  onPressed: () => tvState.enterSystemPip(context: context),
+                  icon: const Icon(Icons.picture_in_picture),
+                ),
               IconButton(
                 tooltip: tvState.isMuted ? 'Unmute (M)' : 'Mute (M)',
                 icon: Icon(
