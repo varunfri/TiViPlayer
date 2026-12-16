@@ -44,6 +44,38 @@ jobs:
           flutter analyze
           flutter test
 
+      - name: Configure Gradle Maven Central Mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle.kts
+          allprojects {
+            buildscript {
+              repositories.withType<MavenArtifactRepository>().configureEach {
+                val u = url.toString()
+                if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                  setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                }
+              }
+            }
+            repositories.withType<MavenArtifactRepository>().configureEach {
+              val u = url.toString()
+              if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+              }
+            }
+          }
+          settingsEvaluated {
+            pluginManagement {
+              repositories.withType<MavenArtifactRepository>().configureEach {
+                val u = url.toString()
+                if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                  setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                }
+              }
+            }
+          }
+          EOF
+
       - name: Build Android Release APK
         run: |
           TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
