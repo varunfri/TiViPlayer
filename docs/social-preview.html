@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        width: 1280px;
+        height: 640px;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Inter, sans-serif;
+        background: #0b0d12;
+        color: #f8fafc;
+      }
+      .canvas {
+        position: relative;
+        width: 1280px;
+        height: 640px;
+        padding: 64px 80px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        background:
+          radial-gradient(640px circle at 50% 24%, rgba(249, 115, 22, 0.16), transparent 62%),
+          radial-gradient(680px circle at 50% 85%, rgba(6, 182, 212, 0.12), transparent 65%),
+          linear-gradient(160deg, #0b0d12 0%, #121620 55%, #0b0d12 100%);
+      }
+      .grid-bg {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+        background-size: 44px 44px;
+        mask-image: radial-gradient(ellipse at center, black 35%, transparent 85%);
+        pointer-events: none;
+      }
+      .content {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        max-width: 920px;
+      }
+      .logo {
+        width: 112px;
+        height: 112px;
+        border-radius: 28px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow:
+          0 20px 48px rgba(0, 0, 0, 0.65),
+          0 0 42px rgba(249, 115, 22, 0.25);
+        margin-bottom: 28px;
+      }
+      h1 {
+        font-size: 72px;
+        font-weight: 800;
+        letter-spacing: -0.035em;
+        line-height: 1.05;
+        margin-bottom: 18px;
+      }
+      h1 span {
+        background: linear-gradient(120deg, #f97316, #fb923c, #06b6d4);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .subtitle {
+        font-size: 24px;
+        line-height: 1.45;
+        color: #94a3b8;
+        margin-bottom: 34px;
+        max-width: 780px;
+      }
+      .pills {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+      }
+      .pill {
+        padding: 10px 18px;
+        border-radius: 12px;
+        background: rgba(21, 24, 32, 0.9);
+        border: 1px solid #2b303e;
+        font-size: 15px;
+        font-weight: 600;
+        color: #e2e8f0;
+      }
+      .pill.orange {
+        border-color: rgba(249, 115, 22, 0.5);
+        color: #fdba74;
+        background: rgba(249, 115, 22, 0.1);
+      }
+      .pill.cyan {
+        border-color: rgba(6, 182, 212, 0.45);
+        color: #67e8f9;
+        background: rgba(6, 182, 212, 0.1);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="canvas">
+      <div class="grid-bg"></div>
+      <div class="content">
+        <img class="logo" src="app_logo.png" alt="TiViPlayer" />
+        <h1><span>TiViPlayer</span> TV</h1>
+        <p class="subtitle">
+          Cross-platform IPTV &amp; Live TV player for Android TV, Mobile, macOS,
+          iOS, and Web.
+        </p>
+        <div class="pills">
+          <span class="pill orange">Live TV &amp; VOD</span>
+          <span class="pill cyan">XMLTV EPG</span>
+          <span class="pill">DVR Recording</span>
+          <span class="pill">DRM Playback</span>
+          <span class="pill">Parental Lock</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
