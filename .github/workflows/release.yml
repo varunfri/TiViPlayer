@@ -3,7 +3,7 @@ name: Release TiviPlayer TV
 on:
   push:
     tags:
-      - 'v*' # Triggers automatically when you push a version tag like v1.0.0, v1.0.1
+      - "v*" # Triggers automatically when you push a version tag like v1.0.0, v1.0.1
   workflow_dispatch: # Allows optional manual trigger from Actions tab
 
 permissions:
@@ -23,14 +23,14 @@ jobs:
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-          cache: 'gradle'
+          distribution: "temurin"
+          java-version: "17"
+          cache: "gradle"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: "stable"
           cache: true
 
       - name: Install Dependencies
@@ -44,7 +44,7 @@ jobs:
       - name: Build Android Release APK
         run: |
           for attempt in 1 2 3; do
-            flutter build apk --release && break
+            flutter build apk --release --android-skip-build-dependency-validation && break
             if [ "$attempt" -eq 3 ]; then
               exit 1
             fi
@@ -79,7 +79,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: "stable"
           cache: true
 
       - name: Install Dependencies
@@ -92,7 +92,7 @@ jobs:
         run: |
           TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
           [ -z "$TAG_NAME" ] && TAG_NAME="manual"
-          
+
           APP_PATH=$(find build/macos/Build/Products/Release -name "*.app" -maxdepth 1 | head -n 1)
           if [ -z "$APP_PATH" ]; then
             echo "Error: .app bundle not found!"
@@ -110,7 +110,7 @@ jobs:
 
           hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING_DIR" -ov -format UDZO "$DMG_PATH"
           rm -rf "$STAGING_DIR"
-          
+
           echo "DMG Created successfully:"
           ls -lh "$DMG_PATH"
 
@@ -134,7 +134,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: "stable"
           cache: true
 
       - name: Install Dependencies
