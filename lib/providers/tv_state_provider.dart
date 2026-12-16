@@ -18,6 +18,7 @@ import '../services/epg_parser.dart';
 import '../services/screen_wake_service.dart';
 import '../services/desktop_pip_service.dart';
 import '../services/app_platform.dart';
+import '../services/app_update_service.dart';
 
 enum TvViewMode { quickOverlay, epgGrid, bottomScrollList }
 
@@ -82,6 +83,10 @@ class TvStateProvider extends ChangeNotifier {
   final Set<int> _sessionUnlockedPlaylistIds = {};
   String? _parentalPin;
   bool _useBiometricForLock = true;
+  bool _autoCheckUpdates = true;
+  bool _isCheckingUpdate = false;
+  AppUpdateInfo? _availableUpdate;
+  String _appVersion = '1.0.0';
   Map<String, String> _persistedSettings = {};
 
   Duration _playbackPosition = Duration.zero;
@@ -236,6 +241,10 @@ class TvStateProvider extends ChangeNotifier {
   bool get hasParentalPin => _parentalPin != null && _parentalPin!.length == 4;
   bool get useBiometricForLock => _useBiometricForLock;
   bool get hasAnyLockedPlaylists => _lockedPlaylistIds.isNotEmpty;
+  bool get autoCheckUpdates => _autoCheckUpdates;
+  bool get isCheckingUpdate => _isCheckingUpdate;
+  AppUpdateInfo? get availableUpdate => _availableUpdate;
+  String get appVersion => _appVersion;
 
   bool isPlaylistLocked(int? playlistId) =>
       playlistId != null && _lockedPlaylistIds.contains(playlistId);
@@ -667,6 +676,34 @@ class TvStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setAutoCheckUpdates(bool enabled) {
+    _autoCheckUpdates = enabled;
+    _persistedSettings['auto_check_updates'] = enabled ? '1' : '0';
+    _db.saveSetting('auto_check_updates', enabled ? '1' : '0').ignore();
+    notifyListeners();
+  }
+
+  Future<AppUpdateInfo?> checkForAppUpdates({bool silent = false}) async {
+    if (_isCheckingUpdate) return _availableUpdate;
+    _isCheckingUpdate = true;
+    if (!silent) notifyListeners();
+    try {
+      _appVersion = await AppUpdateService.getCurrentVersion();
+      final info = await AppUpdateService.checkForUpdate();
+      if (info != null && info.hasUpdate) {
+        _availableUpdate = info;
+      } else {
+        _availableUpdate = null;
+      }
+      return _availableUpdate;
+    } catch (_) {
+      return null;
+    } finally {
+      _isCheckingUpdate = false;
+      notifyListeners();
+    }
+  }
+
   void setPlaylistLocked(int playlistId, bool lock) {
     if (lock) {
       _lockedPlaylistIds.add(playlistId);
@@ -829,6 +866,13 @@ class TvStateProvider extends ChangeNotifier {
         _useBiometricForLock =
             _persistedSettings['parental_use_biometric'] != '0';
       }
+      if (_persistedSettings.containsKey('auto_check_updates')) {
+        _autoCheckUpdates = _persistedSettings['auto_check_updates'] != '0';
+      }
+      AppUpdateService.getCurrentVersion().then((v) {
+        _appVersion = v;
+        notifyListeners();
+      }).ignore();
       if (_persistedSettings.containsKey('locked_playlist_ids')) {
         final raw = _persistedSettings['locked_playlist_ids'] ?? '';
         _lockedPlaylistIds = raw

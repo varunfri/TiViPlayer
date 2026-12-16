@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/tv_state_provider.dart';
 import '../../services/app_platform.dart';
+import '../../services/app_update_service.dart';
 import '../../services/parental_lock_service.dart';
 import '../theme.dart';
 import '../widgets/tv_toast.dart';
@@ -336,14 +337,74 @@ class SettingsScreen extends StatelessWidget {
               ]),
 
               const SizedBox(height: 20),
-              _buildSectionHeader('ABOUT'),
+              _buildSectionHeader('ABOUT & UPDATES'),
               _buildCard([
+                _buildTile(
+                  icon: Icons.system_update_rounded,
+                  iconColor: tvState.availableUpdate != null
+                      ? TvTheme.primary
+                      : TvTheme.primaryAccent,
+                  title: 'Check for Updates',
+                  subtitle: tvState.isCheckingUpdate
+                      ? 'Checking GitHub Releases...'
+                      : tvState.availableUpdate != null
+                      ? 'Update available: ${tvState.availableUpdate!.tagName}'
+                      : 'Current version: v${tvState.appVersion}',
+                  trailing: tvState.isCheckingUpdate
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: TvTheme.primaryAccent,
+                          ),
+                        )
+                      : null,
+                  onTap: tvState.isCheckingUpdate
+                      ? null
+                      : () async {
+                          final info = await tvState.checkForAppUpdates();
+                          if (!context.mounted) return;
+                          if (info != null && info.hasUpdate) {
+                            await AppUpdateService.showUpdateDialog(
+                              context,
+                              info,
+                            );
+                          } else {
+                            TvToast.success(
+                              context,
+                              'You are on the latest version (v${tvState.appVersion})',
+                            );
+                          }
+                        },
+                ),
+                if (tvState.availableUpdate != null) ...[
+                  _divider(),
+                  _buildTile(
+                    icon: Icons.download_rounded,
+                    iconColor: Colors.greenAccent,
+                    title: 'Update Now (${tvState.availableUpdate!.tagName})',
+                    subtitle: 'Download & install latest release from GitHub',
+                    onTap: () =>
+                        AppUpdateService.launchUpdate(tvState.availableUpdate!),
+                  ),
+                ],
+                _divider(),
+                _buildSwitchTile(
+                  icon: Icons.autorenew_rounded,
+                  iconColor: Colors.white70,
+                  title: 'Auto-Check Updates',
+                  subtitle: 'Check GitHub Releases automatically on startup',
+                  value: tvState.autoCheckUpdates,
+                  onChanged: tvState.setAutoCheckUpdates,
+                ),
+                _divider(),
                 _buildTile(
                   icon: Icons.live_tv_rounded,
                   iconColor: TvTheme.primary,
                   title: 'TiviPlayer TV',
                   subtitle:
-                      'Active engine: ${tvState.activePlayer != null ? 'libmpv' : (AppPlatform.isWeb ? 'Shaka' : 'ExoPlayer')}',
+                      'v${tvState.appVersion} • Engine: ${tvState.activePlayer != null ? 'libmpv' : (AppPlatform.isWeb ? 'Shaka' : 'ExoPlayer')}',
                 ),
               ]),
               const SizedBox(height: 24),

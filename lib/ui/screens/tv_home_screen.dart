@@ -13,6 +13,7 @@ import '../../ui/widgets/epg_detail_panel.dart';
 import '../../ui/widgets/epg_grid_view.dart';
 import '../../ui/widgets/player_controls_osd.dart';
 import '../../services/system_pip_service.dart';
+import '../../services/app_update_service.dart';
 import '../../services/parental_lock_service.dart';
 import '../widgets/tv_toast.dart';
 import '../widgets/bottom_channel_scroll_list.dart';
@@ -39,6 +40,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   bool _showOsdInFullscreen = false;
   bool _isMobileSearchOpen = false;
   int _mobileNavIndex = 0; // 0: Channels, 1: Guide, 2: Favorites, 3: DVR
+  DateTime? _lastBackPressAt;
   Timer? _osdHideTimer;
   int? _lastPlayedChannelId;
   int? _lastSelectedGroupId;
@@ -58,8 +60,15 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     if (AppPlatform.isMobile) {
       SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<TvStateProvider>().initialize();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final tvState = context.read<TvStateProvider>();
+      await tvState.initialize();
+      if (mounted && tvState.autoCheckUpdates && !AppPlatform.isWeb) {
+        final update = await tvState.checkForAppUpdates(silent: true);
+        if (mounted && update != null && update.hasUpdate) {
+          AppUpdateService.showUpdateDialog(context, update);
+        }
+      }
     });
     SystemPipService.addPipListener(_onPipChanged);
   }
@@ -679,10 +688,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     }
 
     return PopScope(
-      canPop:
-          !isMobilePortrait &&
-          tvState.isEpgOverlayVisible &&
-          !tvState.isPlaying,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (tvState.showBottomChannelList) {
@@ -698,11 +704,29 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           _exitFullscreenPortrait(tvState);
           return;
         }
+        if (isMobilePortrait && _isMobileSearchOpen) {
+          setState(() {
+            _isMobileSearchOpen = false;
+            if (_searchController.text.isNotEmpty) {
+              _searchController.clear();
+              tvState.setSearchQuery('');
+            }
+          });
+          return;
+        }
         if (tvState.isPlaying && tvState.autoPipOnBack) {
           // While browsing in portrait with active video, Back key smoothly floats to PiP!
           tvState.enterSystemPip(context: context);
           return;
         }
+        final now = DateTime.now();
+        if (_lastBackPressAt != null &&
+            now.difference(_lastBackPressAt!) < const Duration(seconds: 2)) {
+          SystemNavigator.pop();
+          return;
+        }
+        _lastBackPressAt = now;
+        TvToast.info(context, 'Press back again to exit');
       },
       child: Shortcuts(
         shortcuts: <ShortcutActivator, Intent>{

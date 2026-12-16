@@ -43,8 +43,14 @@ jobs:
 
       - name: Build Android Release APK
         run: |
+          TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
+          BUILD_NAME="${TAG_NAME#v}"
+          BUILD_FLAG=""
+          if [[ "$BUILD_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            BUILD_FLAG="--build-name=$BUILD_NAME"
+          fi
           for attempt in 1 2 3; do
-            flutter build apk --release --android-skip-build-dependency-validation && break
+            flutter build apk --release --android-skip-build-dependency-validation $BUILD_FLAG && break
             if [ "$attempt" -eq 3 ]; then
               exit 1
             fi
@@ -86,7 +92,14 @@ jobs:
         run: flutter pub get
 
       - name: Build macOS Application
-        run: flutter build macos --release
+        run: |
+          TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
+          BUILD_NAME="${TAG_NAME#v}"
+          BUILD_FLAG=""
+          if [[ "$BUILD_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            BUILD_FLAG="--build-name=$BUILD_NAME"
+          fi
+          flutter build macos --release $BUILD_FLAG
 
       - name: Package macOS DMG Installer
         run: |

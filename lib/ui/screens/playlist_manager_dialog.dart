@@ -1112,7 +1112,7 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
         } else if (playlist.url.startsWith('http://') ||
             playlist.url.startsWith('https://')) {
           typeIcon = Icons.cloud_rounded;
-          typeGradient = const [Color(0xFF38BDF8), Color(0xFF0284C7)];
+          typeGradient = const [TvTheme.primary, TvTheme.primary];
           typeLabel = 'M3U URL';
         } else {
           typeIcon = Icons.folder_open_rounded;
