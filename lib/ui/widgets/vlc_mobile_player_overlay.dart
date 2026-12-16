@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' hide Playlist;
 import '../../providers/tv_state_provider.dart';
 import '../../services/device_volume_service.dart';
-import '../screens/settings_screen.dart';
 import '../screens/stream_settings_dialog.dart';
 import '../theme.dart';
 
@@ -440,12 +439,10 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
                 color: Colors.white,
                 size: 20,
               ),
-              tooltip: 'Settings',
+              tooltip: 'Stream Settings',
               onPressed: () {
                 _keepControlsAlive();
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                );
+                _showTrackSheet(context, tvState, initialTab: 0);
               },
             ),
         ],

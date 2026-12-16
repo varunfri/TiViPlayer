@@ -1555,13 +1555,44 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                     onPressed: () {
                       setState(() {
                         _isMobileSearchOpen = !_isMobileSearchOpen;
-                        if (!_isMobileSearchOpen &&
-                            _searchController.text.isNotEmpty) {
-                          _searchController.clear();
-                          tvState.setSearchQuery('');
+                        if (!_isMobileSearchOpen) {
+                          _searchFocusNode.unfocus();
+                          if (_searchController.text.isNotEmpty) {
+                            _searchController.clear();
+                            tvState.setSearchQuery('');
+                          }
+                        } else {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) _searchFocusNode.requestFocus();
+                          });
                         }
                       });
                     },
+                  ),
+
+                  // Sort Channels Menu
+                  _buildSortMenuButton(tvState, isMobile: true),
+
+                  // Grid / List View Toggle
+                  IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    icon: Icon(
+                      tvState.isChannelGridView
+                          ? Icons.view_list_rounded
+                          : Icons.grid_view_rounded,
+                      size: 20,
+                      color: tvState.isChannelGridView
+                          ? TvTheme.primaryAccent
+                          : Colors.white70,
+                    ),
+                    tooltip: tvState.isChannelGridView
+                        ? 'Switch to List View'
+                        : 'Switch to Grid View',
+                    onPressed: () => tvState.toggleChannelGridView(),
                   ),
 
                   // Settings Screen
@@ -1615,7 +1646,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               height: 38,
               child: TextField(
                 controller: _searchController,
-                autofocus: _isMobileSearchOpen,
+                focusNode: _searchFocusNode,
+                onTapOutside: (_) => _searchFocusNode.unfocus(),
                 onChanged: (val) => tvState.setSearchQuery(val),
                 decoration: InputDecoration(
                   hintText: 'Search channels or genres...',
@@ -1692,6 +1724,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               child: TextField(
                 controller: _searchController,
                 focusNode: _searchFocusNode,
+                onTapOutside: (_) => _searchFocusNode.unfocus(),
                 onChanged: (val) => tvState.setSearchQuery(val),
                 decoration: InputDecoration(
                   hintText: 'Search channels or genres...',
@@ -2008,6 +2041,25 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           ),
 
           const SizedBox(width: 12),
+
+          // Sort & Grid/List View Toggle
+          const SizedBox(width: 8),
+          _buildSortMenuButton(tvState, isMobile: false),
+          IconButton(
+            tooltip: tvState.isChannelGridView
+                ? 'Switch to List View'
+                : 'Switch to Grid View',
+            icon: Icon(
+              tvState.isChannelGridView
+                  ? Icons.view_list_rounded
+                  : Icons.grid_view_rounded,
+              color: tvState.isChannelGridView
+                  ? TvTheme.primaryAccent
+                  : Colors.white,
+              size: 22,
+            ),
+            onPressed: () => tvState.toggleChannelGridView(),
+          ),
 
           // Recordings Screen
           ElevatedButton.icon(
@@ -2399,6 +2451,32 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           ],
         ),
       );
+    } else if (tvState.isChannelGridView) {
+      content = GridView.builder(
+        controller: _channelsScrollController,
+        key: const PageStorageKey('my_grid_view'),
+        padding: EdgeInsets.all(isMobile ? 10 : 14),
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: isMobile ? 140 : 175,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 0.92,
+        ),
+        itemCount: tvState.channels.length,
+        itemBuilder: (context, index) {
+          final channel = tvState.channels[index];
+          final isSelected = tvState.selectedChannel?.id == channel.id;
+          final isPlaying = tvState.activePlayingChannel?.id == channel.id;
+          return _buildChannelGridCard(
+            context,
+            tvState,
+            channel,
+            isSelected: isSelected,
+            isPlaying: isPlaying,
+            isMobile: isMobile,
+          );
+        },
+      );
     } else {
       content = ListView.builder(
         controller: _channelsScrollController,
@@ -2441,5 +2519,187 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       return SizedBox(width: width, child: content);
     }
     return content;
+  }
+
+  Widget _buildSortMenuButton(
+    TvStateProvider tvState, {
+    required bool isMobile,
+  }) {
+    final isSorted = tvState.channelSortMode != ChannelSortMode.defaultOrder;
+    return PopupMenuButton<ChannelSortMode>(
+      padding: EdgeInsets.zero,
+      constraints: isMobile
+          ? const BoxConstraints(minWidth: 36, minHeight: 36)
+          : null,
+      tooltip: 'Sort Channels',
+      icon: Icon(
+        Icons.sort_rounded,
+        size: isMobile ? 20 : 22,
+        color: isSorted ? TvTheme.primaryAccent : Colors.white70,
+      ),
+      color: TvTheme.surfaceElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: TvTheme.borderSubtle),
+      ),
+      onSelected: (mode) => tvState.setChannelSortMode(mode),
+      itemBuilder: (ctx) => [
+        for (final entry in const [
+          (ChannelSortMode.defaultOrder, 'Default Order'),
+          (ChannelSortMode.nameAsc, 'Name (A → Z)'),
+          (ChannelSortMode.nameDesc, 'Name (Z → A)'),
+          (ChannelSortMode.numberAsc, 'Channel Number'),
+        ])
+          PopupMenuItem(
+            value: entry.$1,
+            child: Row(
+              children: [
+                Icon(
+                  tvState.channelSortMode == entry.$1
+                      ? Icons.check_circle_rounded
+                      : Icons.circle_outlined,
+                  size: 16,
+                  color: tvState.channelSortMode == entry.$1
+                      ? TvTheme.primaryAccent
+                      : TvTheme.textMuted,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  entry.$2,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: tvState.channelSortMode == entry.$1
+                        ? Colors.white
+                        : Colors.white70,
+                    fontWeight: tvState.channelSortMode == entry.$1
+                        ? FontWeight.bold
+                        : FontWeight.normal,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildChannelGridCard(
+    BuildContext context,
+    TvStateProvider tvState,
+    Channel channel, {
+    required bool isSelected,
+    required bool isPlaying,
+    required bool isMobile,
+  }) {
+    return Material(
+      color: isPlaying
+          ? TvTheme.primary.withValues(alpha: 0.16)
+          : isSelected
+          ? TvTheme.surfaceFocus
+          : TvTheme.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () async {
+          tvState.playChannel(channel);
+          if (!isMobile) {
+            await Future.delayed(const Duration(milliseconds: 300));
+            tvState.toggleEpgOverlay();
+          }
+        },
+        onLongPress: isMobile
+            ? () {
+                tvState.selectChannel(channel);
+                _showChannelEpgSheet(context, channel, tvState);
+              }
+            : null,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isPlaying
+                  ? TvTheme.primary
+                  : isSelected
+                  ? TvTheme.primaryAccent
+                  : TvTheme.borderSubtle,
+              width: isPlaying ? 1.5 : 1.0,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    tvState.showChannelNumbers
+                        ? '#${channel.channelNumber}'
+                        : '',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: TvTheme.textMuted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => tvState.toggleFavorite(channel),
+                    child: Icon(
+                      channel.isFavorite
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
+                      size: 15,
+                      color: channel.isFavorite
+                          ? TvTheme.accentGold
+                          : TvTheme.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: TvTheme.surfaceElevated,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  padding: const EdgeInsets.all(6),
+                  child: channel.logoUrl != null
+                      ? Image.network(
+                          channel.logoUrl!,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Icon(
+                            Icons.live_tv_rounded,
+                            color: TvTheme.primaryAccent,
+                            size: 26,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.live_tv_rounded,
+                          color: TvTheme.primaryAccent,
+                          size: 26,
+                        ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                channel.name,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.2,
+                  fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
+                  color: isPlaying ? Colors.white : TvTheme.textBright,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

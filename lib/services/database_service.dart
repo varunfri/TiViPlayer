@@ -60,6 +60,16 @@ class DatabaseService {
         } catch (_) {}
         try {
           await db.execute('''
+            CREATE TABLE IF NOT EXISTS playback_positions (
+              stream_url TEXT PRIMARY KEY,
+              position_ms INTEGER NOT NULL,
+              duration_ms INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            )
+          ''');
+        } catch (_) {}
+        try {
+          await db.execute('''
             CREATE TABLE IF NOT EXISTS recordings (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               channel_id INTEGER NOT NULL,
@@ -687,6 +697,46 @@ class DatabaseService {
       'key': key,
       'value': value,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> savePlaybackPosition(
+    String streamUrl,
+    int positionMs,
+    int durationMs,
+  ) async {
+    final db = await database;
+    await db.insert('playback_positions', {
+      'stream_url': streamUrl,
+      'position_ms': positionMs,
+      'duration_ms': durationMs,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Duration?> getPlaybackPosition(String streamUrl) async {
+    final db = await database;
+    final rows = await db.query(
+      'playback_positions',
+      columns: ['position_ms', 'duration_ms'],
+      where: 'stream_url = ?',
+      whereArgs: [streamUrl],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final posMs = rows.first['position_ms'] as int? ?? 0;
+    final durMs = rows.first['duration_ms'] as int? ?? 0;
+    if (posMs <= 3000) return null;
+    if (durMs > 15000 && posMs >= durMs - 10000) return null;
+    return Duration(milliseconds: posMs);
+  }
+
+  Future<void> clearPlaybackPosition(String streamUrl) async {
+    final db = await database;
+    await db.delete(
+      'playback_positions',
+      where: 'stream_url = ?',
+      whereArgs: [streamUrl],
+    );
   }
 
   Future<void> saveSettings(Map<String, String> entries) async {

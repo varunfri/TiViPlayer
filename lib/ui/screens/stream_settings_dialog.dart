@@ -93,18 +93,32 @@ class _StreamSettingsDialogState extends State<StreamSettingsDialog> {
                 border: Border(bottom: BorderSide(color: TvTheme.borderSubtle)),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
-                      color: TvTheme.primary.withValues(alpha: 0.2),
+                      color: TvTheme.surface,
                       borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: TvTheme.borderSubtle),
                     ),
-                    child: const Icon(
-                      Icons.settings_rounded,
-                      color: TvTheme.primaryAccent,
-                      size: 22,
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: tvState.activePlayingChannel?.logoUrl != null
+                        ? Image.network(
+                            tvState.activePlayingChannel!.logoUrl!,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.live_tv_rounded,
+                              color: TvTheme.primaryAccent,
+                              size: 22,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.live_tv_rounded,
+                            color: TvTheme.primaryAccent,
+                            size: 22,
+                          ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -112,21 +126,21 @@ class _StreamSettingsDialogState extends State<StreamSettingsDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Stream & Playback Settings',
-                          maxLines: 1,
+                          tvState.activePlayingChannel?.name ?? 'Live Stream',
+                          maxLines: 2,
+                          softWrap: true,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: isMobile ? 16 : 18,
+                            fontSize: isMobile ? 15 : 17,
                             fontWeight: FontWeight.bold,
                             color: Colors.white,
+                            height: 1.2,
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          tvState.activePlayingChannel?.name ?? 'Live Stream',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                        const Text(
+                          'Stream & Playback Settings',
+                          style: TextStyle(
                             fontSize: 12,
                             color: TvTheme.textMuted,
                           ),

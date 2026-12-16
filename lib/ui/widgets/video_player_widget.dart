@@ -93,6 +93,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   bool _isAutoRetrying = false;
   bool _showTechnicalDetails = false;
   MobilePlayerEngine? _lastMobileEngine;
+  Duration? _pendingResumePosition;
 
   bool get _useAndroidExoPlayer {
     if (!AppPlatform.isAndroid) return false;
@@ -251,6 +252,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       _durationSubscription = _player!.stream.duration.listen((dur) {
         if (!mounted) return;
         final tvState = context.read<TvStateProvider>();
+        if (_pendingResumePosition != null &&
+            dur > const Duration(seconds: 15) &&
+            _pendingResumePosition! < dur - const Duration(seconds: 10)) {
+          final target = _pendingResumePosition!;
+          _pendingResumePosition = null;
+          _player?.seek(target);
+        }
         tvState.updatePlaybackProgress(
           position: _player?.state.position ?? Duration.zero,
           duration: dur,
@@ -421,8 +429,17 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _disposeWebPlayer();
     _cancelAutoRetry();
     _bufferingDebounceTimer?.cancel();
+    _pendingResumePosition = null;
+    final tvState = context.read<TvStateProvider>();
+    final double initialVolume = tvState.volume;
+    final double initialPlaybackRate = tvState.playbackRate;
+    try {
+      _pendingResumePosition = await tvState.getSavedPlaybackPosition(
+        streamUrl,
+      );
+    } catch (_) {}
+    if (!mounted) return;
     if (_useAndroidExoPlayer) {
-      final tvState = context.read<TvStateProvider>();
       tvState.registerPlaybackRateCallback((rate) {
         _androidController?.setPlaybackSpeed(rate);
       });
@@ -439,10 +456,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       _isInitialized = false;
       _setErrorMessage(null);
     });
-
-    final tvState = context.read<TvStateProvider>();
-    final double initialVolume = tvState.volume;
-    final double initialPlaybackRate = tvState.playbackRate;
 
     try {
       final List<String> candidateUrls = [];
@@ -689,6 +702,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
             try {
               await controller.initialize();
               initializedSuccessfully = true;
+              if (_pendingResumePosition != null &&
+                  controller.value.duration > const Duration(seconds: 15) &&
+                  _pendingResumePosition! <
+                      controller.value.duration - const Duration(seconds: 10)) {
+                await controller.seekTo(_pendingResumePosition!);
+              }
+              _pendingResumePosition = null;
               await controller.setVolume(widget.isMuted ? 0.0 : initialVolume);
               await controller.setPlaybackSpeed(initialPlaybackRate);
               if (widget.isPlaying) {

@@ -25,6 +25,8 @@ enum TvViewMode { quickOverlay, epgGrid, bottomScrollList }
 
 enum MobilePlayerEngine { libmpv, exoPlayer }
 
+enum ChannelSortMode { defaultOrder, nameAsc, nameDesc, numberAsc }
+
 enum VideoScaleMode {
   cover,
   contain,
@@ -89,6 +91,9 @@ class TvStateProvider extends ChangeNotifier {
   bool _isCheckingUpdate = false;
   AppUpdateInfo? _availableUpdate;
   String _appVersion = '1.0.0';
+  ChannelSortMode _channelSortMode = ChannelSortMode.defaultOrder;
+  bool _isChannelGridView = false;
+  DateTime? _lastSavedPositionAt;
   Map<String, String> _persistedSettings = {};
 
   Duration _playbackPosition = Duration.zero;
@@ -248,6 +253,8 @@ class TvStateProvider extends ChangeNotifier {
   bool get isCheckingUpdate => _isCheckingUpdate;
   AppUpdateInfo? get availableUpdate => _availableUpdate;
   String get appVersion => _appVersion;
+  ChannelSortMode get channelSortMode => _channelSortMode;
+  bool get isChannelGridView => _isChannelGridView;
 
   bool isPlaylistLocked(int? playlistId) =>
       playlistId != null && _lockedPlaylistIds.contains(playlistId);
@@ -468,6 +475,38 @@ class TvStateProvider extends ChangeNotifier {
     }
     if (notify) {
       notifyListeners();
+    }
+
+    // Persist VOD playback timestamp periodically so playback can resume later
+    final activeCh = _activePlayingChannel;
+    if (activeCh != null &&
+        isVodStream &&
+        duration > const Duration(seconds: 15)) {
+      if (position >= duration - const Duration(seconds: 10)) {
+        _db.clearPlaybackPosition(activeCh.streamUrl).ignore();
+      } else if (position > const Duration(seconds: 3)) {
+        final now = DateTime.now();
+        if (_lastSavedPositionAt == null ||
+            now.difference(_lastSavedPositionAt!) >=
+                const Duration(seconds: 3)) {
+          _lastSavedPositionAt = now;
+          _db
+              .savePlaybackPosition(
+                activeCh.streamUrl,
+                position.inMilliseconds,
+                duration.inMilliseconds,
+              )
+              .ignore();
+        }
+      }
+    }
+  }
+
+  Future<Duration?> getSavedPlaybackPosition(String streamUrl) async {
+    try {
+      return await _db.getPlaybackPosition(streamUrl);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -696,6 +735,45 @@ class TvStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setChannelSortMode(ChannelSortMode mode) {
+    if (_channelSortMode == mode) return;
+    _channelSortMode = mode;
+    _persistedSettings['channel_sort_mode'] = mode.name;
+    _db.saveSetting('channel_sort_mode', mode.name).ignore();
+    _applyChannelSort();
+    notifyListeners();
+  }
+
+  void toggleChannelGridView() {
+    _isChannelGridView = !_isChannelGridView;
+    _persistedSettings['is_channel_grid_view'] = _isChannelGridView ? '1' : '0';
+    _db
+        .saveSetting('is_channel_grid_view', _isChannelGridView ? '1' : '0')
+        .ignore();
+    notifyListeners();
+  }
+
+  void _applyChannelSort() {
+    switch (_channelSortMode) {
+      case ChannelSortMode.defaultOrder:
+        _channels.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+        break;
+      case ChannelSortMode.nameAsc:
+        _channels.sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        );
+        break;
+      case ChannelSortMode.nameDesc:
+        _channels.sort(
+          (a, b) => b.name.toLowerCase().compareTo(a.name.toLowerCase()),
+        );
+        break;
+      case ChannelSortMode.numberAsc:
+        _channels.sort((a, b) => a.channelNumber.compareTo(b.channelNumber));
+        break;
+    }
+  }
+
   void setAutoCheckUpdates(bool enabled) {
     _autoCheckUpdates = enabled;
     _persistedSettings['auto_check_updates'] = enabled ? '1' : '0';
@@ -891,6 +969,15 @@ class TvStateProvider extends ChangeNotifier {
       }
       if (_persistedSettings.containsKey('auto_check_updates')) {
         _autoCheckUpdates = _persistedSettings['auto_check_updates'] != '0';
+      }
+      if (_persistedSettings.containsKey('channel_sort_mode')) {
+        _channelSortMode = ChannelSortMode.values.firstWhere(
+          (m) => m.name == _persistedSettings['channel_sort_mode'],
+          orElse: () => ChannelSortMode.defaultOrder,
+        );
+      }
+      if (_persistedSettings.containsKey('is_channel_grid_view')) {
+        _isChannelGridView = _persistedSettings['is_channel_grid_view'] == '1';
       }
       AppUpdateService.getCurrentVersion().then((v) {
         _appVersion = v;
@@ -1494,6 +1581,7 @@ class TvStateProvider extends ChangeNotifier {
       favoritesOnly: _isFavoritesOnly,
       searchQuery: _searchQuery,
     );
+    _applyChannelSort();
 
     await _loadLivePrograms();
 
