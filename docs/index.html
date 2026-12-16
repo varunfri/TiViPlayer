@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TiViPlayer TV — Cross-Platform IPTV &amp; Live TV Player</title>
+    <meta
+      name="description"
+      content="Cross-platform IPTV & Live TV player built with Flutter featuring a VLC-style mobile UI, Android TV D-Pad navigation, EPG guide, DVR recording, DRM playback, and parental lock."
+    />
+    <link rel="icon" type="image/png" href="app_logo.png" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <div class="container nav">
+        <a class="brand" href="#">
+          <img src="app_logo.png" alt="TiViPlayer Logo" />
+          <span>TiViPlayer TV</span>
+        </a>
+        <nav class="nav-links">
+          <a href="#features">Features</a>
+          <a href="#install">Build &amp; Run</a>
+          <a
+            href="https://github.com/varunfri/TiViPlayer/releases"
+            target="_blank"
+            rel="noopener"
+            >Releases</a
+          >
+          <a
+            href="https://github.com/varunfri/TiViPlayer"
+            target="_blank"
+            rel="noopener"
+            >GitHub</a
+          >
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container">
+          <img
+            class="hero-logo"
+            src="app_logo.png"
+            alt="TiViPlayer App Icon"
+          />
+          <div>
+            <span class="pill" id="latest-badge">Open Source • Flutter</span>
+          </div>
+          <h1>Stream Live TV &amp; VOD, <span>Everywhere.</span></h1>
+          <p>
+            A high-performance IPTV player with a clean VLC-style mobile
+            interface, 10-foot Android TV D-Pad navigation, XMLTV program
+            guides, DVR recording, and parental controls.
+          </p>
+
+          <div class="cta-row">
+            <a
+              id="btn-android"
+              class="btn btn-primary"
+              href="https://github.com/varunfri/TiViPlayer/releases/latest"
+              target="_blank"
+              rel="noopener"
+            >
+              Download Android APK
+            </a>
+            <a
+              id="btn-macos"
+              class="btn btn-secondary"
+              href="https://github.com/varunfri/TiViPlayer/releases/latest"
+              target="_blank"
+              rel="noopener"
+            >
+              Download macOS DMG
+            </a>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/varunfri/TiViPlayer"
+              target="_blank"
+              rel="noopener"
+            >
+              View on GitHub
+            </a>
+          </div>
+          <div class="release-meta" id="release-meta">
+            Checking latest release from GitHub...
+          </div>
+
+          <div class="platforms">
+            <span class="platform-tag">Android Mobile</span>
+            <span class="platform-tag">Android TV (D-Pad)</span>
+            <span class="platform-tag">macOS Desktop</span>
+            <span class="platform-tag">iOS</span>
+            <span class="platform-tag">Web (Shaka Player)</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="features">
+        <div class="container">
+          <h2 class="section-title">Built for Mobile, TV &amp; Desktop</h2>
+          <p class="section-sub">
+            Adaptive controls and hardware-accelerated playback tailored to each
+            screen.
+          </p>
+
+          <div class="grid">
+            <article class="card">
+              <div class="card-icon">▶</div>
+              <h3>VLC-Style Mobile Player</h3>
+              <p>
+                Auto-hiding touch HUD, screen lock, double-tap fullscreen, and
+                vertical swipe gestures for screen brightness and device media
+                volume.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon cyan">📺</div>
+              <h3>10-Foot TV &amp; EPG Grid</h3>
+              <p>
+                Full D-Pad remote focus navigation, horizontal XMLTV program
+                timeline, and instant channel switching with state resume.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">⚡</div>
+              <h3>Multi-Engine &amp; DRM</h3>
+              <p>
+                Switch between <code>libmpv</code> (quality, audio tracks,
+                subtitles, buffer) and ExoPlayer (Widevine / ClearKey DRM), plus
+                Shaka Player on Web.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon cyan">⏺</div>
+              <h3>DVR &amp; Scheduled Recording</h3>
+              <p>
+                Record live broadcasts directly to disk or schedule upcoming
+                programs from the EPG with a dedicated Recordings tab.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">🔒</div>
+              <h3>Parental Control</h3>
+              <p>
+                Lock individual playlists using device biometrics (Fingerprint /
+                Face ID via <code>local_auth</code>) or a 4-digit PIN.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon cyan">🔄</div>
+              <h3>Playlists &amp; Auto-Updates</h3>
+              <p>
+                Import M3U URLs, local files, or Xtream Codes APIs with manual
+                playlist sync (preserving favorites) and GitHub Release update
+                checks.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="install">
+        <div class="container">
+          <h2 class="section-title">Quick Start</h2>
+          <p class="section-sub">
+            Run or package locally using the included automation script.
+          </p>
+          <pre class="code-box"><code><span class="comment"># Clone repository</span>
+git clone https://github.com/varunfri/TiViPlayer.git
+cd TiViPlayer
+
+<span class="comment"># Run on Android, macOS, or Web</span>
+./run.sh run android
+./run.sh run macos
+./run.sh run web
+
+<span class="comment"># Build release APK or macOS DMG</span>
+./run.sh build apk release
+./run.sh build macos release</code></pre>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="container">
+        TiViPlayer TV •
+        <a
+          href="https://github.com/varunfri/TiViPlayer"
+          target="_blank"
+          rel="noopener"
+          >github.com/varunfri/TiViPlayer</a
+        >
+      </div>
+    </footer>
+
+    <script>
+      (async function loadLatestRelease() {
+        const badge = document.getElementById("latest-badge");
+        const meta = document.getElementById("release-meta");
+        const androidBtn = document.getElementById("btn-android");
+        const macBtn = document.getElementById("btn-macos");
+
+        try {
+          const res = await fetch(
+            "https://api.github.com/repos/varunfri/TiViPlayer/releases/latest",
+            { headers: { Accept: "application/vnd.github+json" } }
+          );
+          if (!res.ok) throw new Error("No release");
+          const data = await res.json();
+          const tag = data.tag_name || "latest";
+          badge.textContent = `Latest Release • ${tag}`;
+          meta.textContent = `Published ${new Date(data.published_at).toLocaleDateString()} • Direct installers from GitHub Releases`;
+
+          for (const asset of data.assets || []) {
+            const name = (asset.name || "").toLowerCase();
+            if (name.endsWith(".apk")) {
+              androidBtn.href = asset.browser_download_url;
+              androidBtn.textContent = `Download APK (${tag})`;
+            } else if (name.endsWith(".dmg")) {
+              macBtn.href = asset.browser_download_url;
+              macBtn.textContent = `Download macOS DMG (${tag})`;
+            }
+          }
+        } catch (_) {
+          meta.textContent =
+            "View GitHub Releases for prebuilt Android APKs and macOS DMGs.";
+        }
+      })();
+    </script>
+  </body>
+</html>
