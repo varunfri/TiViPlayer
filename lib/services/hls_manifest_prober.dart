@@ -78,7 +78,7 @@ class HlsManifestProber {
 
       final streamedResponse = await _client
           .send(request)
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 8));
 
       if (streamedResponse.statusCode < 200 ||
           streamedResponse.statusCode >= 400) {
@@ -88,13 +88,27 @@ class HlsManifestProber {
 
       final contentType =
           streamedResponse.headers['content-type']?.toLowerCase() ?? '';
-      if (contentType.startsWith('video/') ||
-          contentType.startsWith('audio/') ||
+      final isExplicitVodContainer =
           contentType.contains('mp4') ||
-          contentType.contains('octet-stream')) {
-        // Definitely binary media data, not an HLS text manifest
+          contentType.contains('matroska') ||
+          contentType.contains('webm') ||
+          contentType.contains('quicktime') ||
+          contentType.contains('x-msvideo');
+      if (isExplicitVodContainer) {
         streamedResponse.stream.listen((_) {}).cancel();
         return const HlsProbeResult(isVod: true);
+      }
+      if (contentType.startsWith('video/') ||
+          contentType.startsWith('audio/') ||
+          contentType.contains('octet-stream')) {
+        // Binary stream (e.g. video/mp2t live TS): only treat as VOD if server
+        // advertises a fixed Content-Length and it isn't MPEG-TS.
+        final hasFixedLength = (streamedResponse.contentLength ?? 0) > 0;
+        streamedResponse.stream.listen((_) {}).cancel();
+        if (hasFixedLength && !contentType.contains('mp2t')) {
+          return const HlsProbeResult(isVod: true);
+        }
+        return const HlsProbeResult(isVod: false, isInconclusive: true);
       }
 
       // Read at most 32 KB from the stream to verify #EXTM3U without buffering entire files

@@ -60,7 +60,7 @@ class _StreamSettingsDialogState extends State<StreamSettingsDialog> {
     final isMobile = size.width < 700;
 
     return Dialog(
-      backgroundColor: Colors.transparent,
+      backgroundColor: Colors.transparent.withValues(alpha: 0.5),
       insetPadding: EdgeInsets.symmetric(
         horizontal: isMobile ? 12 : 36,
         vertical: isMobile ? 12 : 24,

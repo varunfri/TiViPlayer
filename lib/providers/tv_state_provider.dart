@@ -163,7 +163,9 @@ class TvStateProvider extends ChangeNotifier {
 
   bool get isVodStream {
     if (_manifestIsVod != null) return _manifestIsVod!;
-    if (_playbackDuration > const Duration(seconds: 5)) return true;
+    // Live HLS sliding windows often report 10s-300s durations while buffering;
+    // only treat an unprobed stream as VOD by duration alone if >= 10 minutes.
+    if (_playbackDuration >= const Duration(minutes: 10)) return true;
 
     final ch = _activePlayingChannel ?? _selectedChannel;
     if (ch != null) {

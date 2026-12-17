@@ -611,7 +611,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                   isVod: true,
                   probedDuration: probe.totalDuration,
                 );
-              } else if (probe.isLive && probe.mediaSequence != null) {
+              } else if (probe.isLive) {
                 tvState.setManifestStreamType(isVod: false);
               }
             })

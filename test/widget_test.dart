@@ -197,6 +197,14 @@ void main() {
     expect(tvState.playbackProgressFraction, 0.0);
     expect(tvState.playbackBufferFraction, 0.0);
 
+    // Live HLS sliding window duration (< 10 min) must NOT falsely mark stream as VOD
+    tvState.updatePlaybackProgress(
+      position: const Duration(seconds: 12),
+      duration: const Duration(seconds: 45),
+      buffer: const Duration(seconds: 20),
+    );
+    expect(tvState.isVodStream, isFalse);
+
     // Update with positive media duration (e.g., 1 hour 45 min movie)
     tvState.updatePlaybackProgress(
       position: const Duration(minutes: 30, seconds: 15),

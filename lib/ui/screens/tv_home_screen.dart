@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import '../../services/app_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -32,7 +33,9 @@ class TvHomeScreen extends StatefulWidget {
   State<TvHomeScreen> createState() => _TvHomeScreenState();
 }
 
-class _TvHomeScreenState extends State<TvHomeScreen> {
+class _TvHomeScreenState extends State<TvHomeScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _mobilePipController;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _keyboardFocusNode = FocusNode();
   final FocusNode _searchFocusNode = FocusNode();
@@ -59,6 +62,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   @override
   void initState() {
     super.initState();
+    _mobilePipController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+    );
     HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
     if (AppPlatform.isMobile) {
       SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
@@ -139,6 +146,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     }
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
     SystemPipService.removePipListener(_onPipChanged);
+    _mobilePipController.dispose();
     _searchController.dispose();
     _keyboardFocusNode.dispose();
     _searchFocusNode.dispose();
@@ -723,6 +731,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           });
           return;
         }
+        if (isMobilePortrait &&
+            tvState.isPipMode &&
+            _mobilePipController.value > 0.5) {
+          _mobilePipController.animateTo(0.0, curve: Curves.easeOutCubic);
+          return;
+        }
         if (tvState.isPlaying &&
             tvState.pipEnabled &&
             (tvState.isPipMode || tvState.autoPipOnBack)) {
@@ -831,14 +845,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
           ),
           if (isMobileFloatingPip)
-            _buildFloatingPipCard(
-              context,
-              tvState,
-              playerWidget,
-              true,
-              MediaQuery.sizeOf(context),
-              bottomOffset: 72.0,
-            ),
+            _buildMobileDraggablePipOverlay(context, tvState, playerWidget),
         ],
       );
     }
@@ -1646,7 +1653,353 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     if (!tvState.isEpgOverlayVisible) {
       _exitFullscreenPortrait(tvState);
     }
+    _mobilePipController.value = 1.0;
     tvState.enterInAppPip();
+    _mobilePipController.animateTo(0.0, curve: Curves.easeOutCubic);
+  }
+
+  Widget _buildMobileDraggablePipOverlay(
+    BuildContext context,
+    TvStateProvider tvState,
+    Widget playerWidget,
+  ) {
+    const double miniHeight = 64.0;
+    const double miniVideoWidth = 114.0;
+    final size = MediaQuery.sizeOf(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final expandedTop = mediaPadding.top;
+    final bottomNavHeight = 59.0 + mediaPadding.bottom;
+    final expandedVideoHeight = size.width * (9 / 16);
+    final collapsedTop = size.height - bottomNavHeight - miniHeight;
+    final maxDragDistance = (collapsedTop - expandedTop).clamp(
+      1.0,
+      double.infinity,
+    );
+    final channel = tvState.activePlayingChannel;
+    final currentProgram = channel != null
+        ? tvState.getLiveProgramForChannel(channel)
+        : null;
+
+    return AnimatedBuilder(
+      animation: _mobilePipController,
+      child: playerWidget,
+      builder: (context, child) {
+        final t = _mobilePipController.value;
+        final currentTop = lerpDouble(collapsedTop, expandedTop, t)!;
+        final currentHeight = lerpDouble(
+          miniHeight,
+          size.height - expandedTop,
+          t,
+        )!;
+        final videoWidth = lerpDouble(miniVideoWidth, size.width, t)!;
+        final videoHeight = lerpDouble(miniHeight, expandedVideoHeight, t)!;
+        final miniControlsOpacity = (1.0 - (t * 2.5)).clamp(0.0, 1.0);
+        final fullDetailsOpacity = ((t - 0.3) / 0.7).clamp(0.0, 1.0);
+
+        return Positioned(
+          top: currentTop,
+          left: 0,
+          right: 0,
+          height: currentHeight,
+          child: Material(
+            elevation: lerpDouble(10, 0, t)!,
+            color: TvTheme.background,
+            child: Container(
+              decoration: BoxDecoration(
+                color: TvTheme.background,
+                border: t < 0.95
+                    ? const Border(top: BorderSide(color: TvTheme.borderSubtle))
+                    : null,
+              ),
+              child: Column(
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onVerticalDragUpdate: (details) {
+                      final delta =
+                          -(details.primaryDelta ?? 0.0) / maxDragDistance;
+                      _mobilePipController.value =
+                          (_mobilePipController.value + delta).clamp(0.0, 1.0);
+                    },
+                    onVerticalDragEnd: (details) {
+                      final velocity = details.primaryVelocity ?? 0.0;
+                      if (velocity < -500) {
+                        _mobilePipController.animateTo(
+                          1.0,
+                          curve: Curves.easeOutCubic,
+                        );
+                      } else if (velocity > 500) {
+                        _mobilePipController.animateTo(
+                          0.0,
+                          curve: Curves.easeOutCubic,
+                        );
+                      } else if (_mobilePipController.value >= 0.5) {
+                        _mobilePipController.animateTo(
+                          1.0,
+                          curve: Curves.easeOutCubic,
+                        );
+                      } else {
+                        _mobilePipController.animateTo(
+                          0.0,
+                          curve: Curves.easeOutCubic,
+                        );
+                      }
+                    },
+                    onTap: t < 0.5
+                        ? () => _mobilePipController.animateTo(
+                            1.0,
+                            curve: Curves.easeOutCubic,
+                          )
+                        : null,
+                    onDoubleTap: () {
+                      tvState.setPipMode(false);
+                      _enterFullscreenLandscape(tvState);
+                    },
+                    child: Container(
+                      height: videoHeight,
+                      color: Colors.black,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: videoWidth,
+                            height: videoHeight,
+                            child: Stack(
+                              children: [
+                                Positioned.fill(child: child!),
+                                if (t > 0.85 && !_hasPlayerError)
+                                  VlcMobilePlayerOverlay(
+                                    tvState: tvState,
+                                    isFullscreen: false,
+                                    onToggleFullscreen: () {
+                                      tvState.setPipMode(false);
+                                      _enterFullscreenLandscape(tvState);
+                                    },
+                                    onEnterPip: () =>
+                                        _mobilePipController.animateTo(
+                                          0.0,
+                                          curve: Curves.easeOutCubic,
+                                        ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (miniControlsOpacity > 0)
+                            Expanded(
+                              child: Opacity(
+                                opacity: miniControlsOpacity,
+                                child: Container(
+                                  height: videoHeight,
+                                  color: TvTheme.surface,
+                                  padding: const EdgeInsets.only(left: 12),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              channel?.name ?? 'Playing',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              currentProgram?.title ??
+                                                  (!tvState.isVodStream
+                                                      ? 'Live TV • Swipe up to expand'
+                                                      : 'VOD • Swipe up to expand'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: TvTheme.textMuted,
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: Icon(
+                                          tvState.isPlaying
+                                              ? Icons.pause_rounded
+                                              : Icons.play_arrow_rounded,
+                                          color: Colors.white,
+                                        ),
+                                        tooltip: tvState.isPlaying
+                                            ? 'Pause'
+                                            : 'Play',
+                                        onPressed: () =>
+                                            tvState.togglePlayPause(),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          color: TvTheme.textMuted,
+                                        ),
+                                        tooltip: 'Close Mini-Player',
+                                        onPressed: () =>
+                                            tvState.setPipMode(false),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (fullDetailsOpacity > 0)
+                    Expanded(
+                      child: Opacity(
+                        opacity: fullDetailsOpacity,
+                        child: ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: TvTheme.surface,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: TvTheme.borderSubtle,
+                                    ),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: channel?.logoUrl != null
+                                      ? CachedLogoImage(
+                                          url: channel!.logoUrl!,
+                                          fit: BoxFit.contain,
+                                          fallback: const Icon(
+                                            Icons.live_tv_rounded,
+                                            color: TvTheme.primaryAccent,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.live_tv_rounded,
+                                          color: TvTheme.primaryAccent,
+                                        ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        channel?.name ?? 'Live Stream',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        currentProgram?.title ??
+                                            'Drag video down to minimize',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          color: TvTheme.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              children: [
+                                FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: TvTheme.primary,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () {
+                                    tvState.setPipMode(false);
+                                    _enterFullscreenLandscape(tvState);
+                                  },
+                                  icon: const Icon(
+                                    Icons.fullscreen_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Fullscreen'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _mobilePipController.animateTo(
+                                        0.0,
+                                        curve: Curves.easeOutCubic,
+                                      ),
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Minimize'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () => tvState.setPipMode(false),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Close PiP'),
+                                ),
+                              ],
+                            ),
+                            if (currentProgram != null) ...[
+                              const Divider(
+                                color: TvTheme.borderSubtle,
+                                height: 28,
+                              ),
+                              const Text(
+                                'Now Playing',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: TvTheme.primaryAccent,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                currentProgram.description ??
+                                    currentProgram.title,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: TvTheme.textMuted,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildFloatingPipCard(

@@ -868,92 +868,85 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 10),
 
-                  // Modern Tab Navigation Bar
+                  // Compact Tab Navigation Bar
                   Container(
                     decoration: BoxDecoration(
                       color: TvTheme.surface,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: TvTheme.borderSubtle),
                     ),
-                    padding: const EdgeInsets.all(4),
+                    padding: const EdgeInsets.all(3),
                     child: TabBar(
+                      padding: EdgeInsets.zero,
                       controller: _tabController,
                       isScrollable: true,
                       tabAlignment: TabAlignment.start,
                       indicator: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(8),
                         gradient: const LinearGradient(
                           colors: [TvTheme.primary, TvTheme.accentGold],
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: TvTheme.primary.withValues(alpha: 0.35),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
                       ),
                       indicatorSize: TabBarIndicatorSize.tab,
                       dividerColor: Colors.transparent,
                       labelColor: Colors.white,
                       unselectedLabelColor: TvTheme.textMuted,
                       labelStyle: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11.5,
                       ),
-                      labelPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 3,
-                      ),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 10),
                       tabs: [
                         Tab(
+                          height: 32,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.layers_rounded, size: 16),
-                              const SizedBox(width: 6),
-                              Text(
-                                'My Playlists (${tvState.playlists.length})',
-                              ),
+                              const Icon(Icons.layers_rounded, size: 14),
+                              const SizedBox(width: 4),
+                              Text('Playlists (${tvState.playlists.length})'),
                             ],
                           ),
                         ),
                         const Tab(
+                          height: 32,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.add_link_rounded, size: 16),
-                              SizedBox(width: 6),
-                              Text('Add M3U URL'),
+                              Icon(Icons.add_link_rounded, size: 14),
+                              SizedBox(width: 4),
+                              Text('M3U URL'),
                             ],
                           ),
                         ),
                         const Tab(
+                          height: 32,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.upload_file_rounded, size: 16),
-                              SizedBox(width: 6),
-                              Text('Add Local File'),
+                              Icon(Icons.upload_file_rounded, size: 14),
+                              SizedBox(width: 4),
+                              Text('Local File'),
                             ],
                           ),
                         ),
                         const Tab(
+                          height: 32,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.dns_rounded, size: 16),
-                              SizedBox(width: 6),
-                              Text('Xtream API'),
+                              Icon(Icons.dns_rounded, size: 14),
+                              SizedBox(width: 4),
+                              Text('Xtream'),
                             ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
 
                   // Error banner if any
                   if (tvState.errorMessage != null) ...[
@@ -1652,159 +1645,146 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
     );
   }
 
-  Widget _buildAddM3uUrlTab(TvStateProvider tvState) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.only(top: 4, bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'CUSTOM PLAYLIST NAME',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.1,
-              color: TvTheme.textMuted,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextField(
-            controller: _m3uNameController,
-            style: const TextStyle(color: Colors.white, fontSize: 13.5),
-            decoration: InputDecoration(
-              hintText: 'e.g. My Premium IPTV, Sports Live, JioTV',
-              hintStyle: const TextStyle(color: Color(0xFF475569)),
-              filled: true,
-              fillColor: const Color(0xFF0F111A),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFF262C3D)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(
-                  color: TvTheme.primaryAccent,
-                  width: 1.5,
-                ),
-              ),
-              prefixIcon: const Icon(
-                Icons.label_outline_rounded,
-                color: TvTheme.primaryAccent,
-                size: 20,
+  Widget _buildCompactField({
+    required TextEditingController controller,
+    required String label,
+    String? hint,
+    IconData? icon,
+    bool obscureText = false,
+    String? badge,
+    Widget? suffixIcon,
+    ValueChanged<String>? onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: TvTheme.textMuted,
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'M3U / M3U8 STREAM PLAYLIST URL',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.1,
-              color: TvTheme.textMuted,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextField(
-            controller: _m3uUrlController,
-            style: const TextStyle(color: Colors.white, fontSize: 13.5),
-            decoration: InputDecoration(
-              hintText:
-                  'https://example.com/playlist.m3u8 or http://localhost:8080/live.m3u',
-              hintStyle: const TextStyle(color: Color(0xFF475569)),
-              filled: true,
-              fillColor: const Color(0xFF0F111A),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFF262C3D)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(
-                  color: TvTheme.primaryAccent,
-                  width: 1.5,
-                ),
-              ),
-              prefixIcon: const Icon(
-                Icons.link_rounded,
-                color: TvTheme.primaryAccent,
-                size: 20,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text(
-                'EPG / XMLTV URL (OPTIONAL)',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.1,
-                  color: TvTheme.textMuted,
-                ),
-              ),
+            if (badge != null) ...[
+              const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 1.5,
+                ),
                 decoration: BoxDecoration(
-                  color: TvTheme.primary.withValues(alpha: 0.15),
+                  color: TvTheme.primary.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(4),
                 ),
-                child: const Text(
-                  'Auto-detects from M3U if empty',
-                  style: TextStyle(
-                    fontSize: 10,
+                child: Text(
+                  badge,
+                  style: const TextStyle(
+                    fontSize: 9.5,
                     color: TvTheme.primaryAccent,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 6),
-          TextField(
-            controller: _m3uEpgUrlController,
-            style: const TextStyle(color: Colors.white, fontSize: 13.5),
-            decoration: InputDecoration(
-              hintText: 'https://example.com/epg.xml.gz or .xml',
-              hintStyle: const TextStyle(color: Color(0xFF475569)),
-              filled: true,
-              fillColor: const Color(0xFF0F111A),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFF262C3D)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(
-                  color: TvTheme.primaryAccent,
-                  width: 1.5,
-                ),
-              ),
-              prefixIcon: const Icon(
-                Icons.calendar_month_rounded,
-                color: TvTheme.primaryAccent,
-                size: 20,
-              ),
-              suffixIcon: _m3uEpgUrlController.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(
-                        Icons.clear_rounded,
-                        size: 18,
-                        color: TvTheme.textMuted,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _m3uEpgUrlController.clear();
-                        });
-                      },
-                    )
-                  : null,
+          ],
+        ),
+        const SizedBox(height: 5),
+        TextField(
+          controller: controller,
+          obscureText: obscureText,
+          onChanged: onChanged,
+          onTapOutside: (_) => FocusScope.of(context).unfocus(),
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: hint,
+            hintStyle: const TextStyle(
+              color: Color(0xFF475569),
+              fontSize: 12.5,
             ),
+            filled: true,
+            fillColor: TvTheme.surface,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 10,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: TvTheme.borderSubtle),
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: TvTheme.borderSubtle),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(
+                color: TvTheme.primaryAccent,
+                width: 1.3,
+              ),
+            ),
+            prefixIcon: icon != null
+                ? Icon(icon, color: TvTheme.primaryAccent, size: 18)
+                : null,
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 38,
+              minHeight: 38,
+            ),
+            suffixIcon: suffixIcon,
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: 36,
+              minHeight: 36,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAddM3uUrlTab(TvStateProvider tvState) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildCompactField(
+            controller: _m3uNameController,
+            label: 'Playlist Name',
+            hint: 'e.g. My IPTV, Sports Live',
+            icon: Icons.label_outline_rounded,
+          ),
+          const SizedBox(height: 12),
+          _buildCompactField(
+            controller: _m3uUrlController,
+            label: 'M3U / M3U8 URL',
+            hint: 'https://example.com/playlist.m3u8',
+            icon: Icons.link_rounded,
+          ),
+          const SizedBox(height: 12),
+          _buildCompactField(
+            controller: _m3uEpgUrlController,
+            label: 'EPG / XMLTV URL (Optional)',
+            badge: 'Auto-detects',
+            hint: 'https://example.com/epg.xml.gz',
+            icon: Icons.calendar_month_rounded,
             onChanged: (_) => setState(() {}),
+            suffixIcon: _m3uEpgUrlController.text.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(
+                      Icons.clear_rounded,
+                      size: 16,
+                      color: TvTheme.textMuted,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _m3uEpgUrlController.clear();
+                      });
+                    },
+                  )
+                : null,
           ),
           const SizedBox(height: 24),
           SizedBox(
@@ -1883,205 +1863,131 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'CUSTOM PLAYLIST NAME',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.1,
-              color: TvTheme.textMuted,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextField(
+          _buildCompactField(
             controller: _localFileNameController,
-            style: const TextStyle(color: Colors.white, fontSize: 13.5),
-            decoration: InputDecoration(
-              hintText: 'e.g. Local Kodi Playlist, JioTV Dump',
-              hintStyle: const TextStyle(color: Color(0xFF475569)),
-              filled: true,
-              fillColor: const Color(0xFF0F111A),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFF262C3D)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(
-                  color: TvTheme.primaryAccent,
-                  width: 1.5,
-                ),
-              ),
-              prefixIcon: const Icon(
-                Icons.label_outline_rounded,
-                color: TvTheme.primaryAccent,
-                size: 20,
-              ),
-            ),
+            label: 'Playlist Name',
+            hint: 'e.g. Local IPTV Playlist',
+            icon: Icons.label_outline_rounded,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           const Text(
-            'SELECT LOCAL .M3U / .M3U8 FILE',
+            'M3U / M3U8 File',
             style: TextStyle(
               fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.1,
+              fontWeight: FontWeight.w600,
               color: TvTheme.textMuted,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           InkWell(
             onTap: _pickLocalFile,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
               decoration: BoxDecoration(
-                color: const Color(0xFF0F111A),
-                borderRadius: BorderRadius.circular(12),
+                color: TvTheme.surface,
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: _selectedFileName != null
                       ? const Color(0xFF10B981)
-                      : const Color(0xFF2E3448),
-                  width: _selectedFileName != null ? 1.8 : 1.0,
+                      : TvTheme.borderSubtle,
+                  width: _selectedFileName != null ? 1.4 : 1.0,
                 ),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              child: Row(
                 children: [
                   Container(
-                    width: 44,
-                    height: 44,
+                    width: 36,
+                    height: 36,
                     decoration: BoxDecoration(
                       color: _selectedFileName != null
                           ? const Color(0xFF10B981).withValues(alpha: 0.15)
                           : TvTheme.primary.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: Icon(
                       _selectedFileName != null
                           ? Icons.check_circle_rounded
                           : Icons.upload_file_rounded,
-                      size: 24,
+                      size: 20,
                       color: _selectedFileName != null
                           ? const Color(0xFF10B981)
                           : TvTheme.primaryAccent,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    _selectedFileName ??
-                        'Click to Browse & Select .m3u / .m3u8 file',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: _selectedFileName != null
-                          ? Colors.white
-                          : TvTheme.textBright,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _selectedFilePath ??
-                        'Supports standard M3U, M3U8 with extinf, logos & categories',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: TvTheme.textMuted,
-                      fontSize: 11.5,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _selectedFileName ??
+                              'Tap to select .m3u / .m3u8 file',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: _selectedFileName != null
+                                ? Colors.white
+                                : TvTheme.textBright,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _selectedFilePath ?? 'Supports M3U, M3U8 & EPG tags',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: TvTheme.textMuted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text(
-                'EPG / XMLTV SOURCE (OPTIONAL)',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.1,
-                  color: TvTheme.textMuted,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: TvTheme.primary.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: const Text(
-                  'Auto-detects from M3U if empty',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: TvTheme.primaryAccent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          TextField(
+          const SizedBox(height: 12),
+          _buildCompactField(
             controller: _localEpgUrlController,
-            style: const TextStyle(color: Colors.white, fontSize: 13.5),
-            decoration: InputDecoration(
-              hintText: 'https://example.com/epg.xml.gz or local path',
-              hintStyle: const TextStyle(color: Color(0xFF475569)),
-              filled: true,
-              fillColor: const Color(0xFF0F111A),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFF262C3D)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(
-                  color: TvTheme.primaryAccent,
-                  width: 1.5,
-                ),
-              ),
-              prefixIcon: const Icon(
-                Icons.calendar_month_rounded,
-                color: TvTheme.primaryAccent,
-                size: 20,
-              ),
-              suffixIcon: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_localEpgUrlController.text.isNotEmpty)
-                    IconButton(
-                      icon: const Icon(
-                        Icons.clear_rounded,
-                        size: 18,
-                        color: TvTheme.textMuted,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _localEpgUrlController.clear();
-                          _selectedLocalEpgName = null;
-                        });
-                      },
-                    ),
+            label: 'EPG / XMLTV Source (Optional)',
+            badge: 'Auto-detects',
+            hint: 'https://example.com/epg.xml.gz or local path',
+            icon: Icons.calendar_month_rounded,
+            onChanged: (_) => setState(() {}),
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_localEpgUrlController.text.isNotEmpty)
                   IconButton(
                     icon: const Icon(
-                      Icons.folder_open_rounded,
-                      size: 20,
-                      color: TvTheme.primaryAccent,
+                      Icons.clear_rounded,
+                      size: 16,
+                      color: TvTheme.textMuted,
                     ),
-                    tooltip: 'Browse Local XMLTV file',
-                    onPressed: _pickLocalEpgFile,
+                    onPressed: () {
+                      setState(() {
+                        _localEpgUrlController.clear();
+                        _selectedLocalEpgName = null;
+                      });
+                    },
                   ),
-                ],
-              ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.folder_open_rounded,
+                    size: 18,
+                    color: TvTheme.primaryAccent,
+                  ),
+                  tooltip: 'Browse Local XMLTV file',
+                  onPressed: _pickLocalEpgFile,
+                ),
+              ],
             ),
-            onChanged: (_) => setState(() {}),
           ),
           if (_selectedLocalEpgName != null) ...[
             const SizedBox(height: 6),
@@ -2172,152 +2078,38 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'CUSTOM PROFILE NAME',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.1,
-              color: TvTheme.textMuted,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextField(
+          _buildCompactField(
             controller: _xtreamNameController,
-            style: const TextStyle(color: Colors.white, fontSize: 13.5),
-            decoration: InputDecoration(
-              hintText: 'e.g. Xtream Service, Home IPTV',
-              hintStyle: const TextStyle(color: Color(0xFF475569)),
-              filled: true,
-              fillColor: const Color(0xFF0F111A),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFF262C3D)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(
-                  color: TvTheme.primaryAccent,
-                  width: 1.5,
-                ),
-              ),
-            ),
+            label: 'Profile Name',
+            hint: 'e.g. Xtream Service, Home IPTV',
+            icon: Icons.label_outline_rounded,
           ),
-          const SizedBox(height: 14),
-          const Text(
-            'SERVER URL & PORT',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.1,
-              color: TvTheme.textMuted,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextField(
+          const SizedBox(height: 12),
+          _buildCompactField(
             controller: _xtreamServerController,
-            style: const TextStyle(color: Colors.white, fontSize: 13.5),
-            decoration: InputDecoration(
-              hintText: 'http://provider.dns.net:8080',
-              hintStyle: const TextStyle(color: Color(0xFF475569)),
-              filled: true,
-              fillColor: const Color(0xFF0F111A),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFF262C3D)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(
-                  color: TvTheme.primaryAccent,
-                  width: 1.5,
-                ),
-              ),
-            ),
+            label: 'Server URL & Port',
+            hint: 'http://provider.dns.net:8080',
+            icon: Icons.dns_rounded,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'USERNAME',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: TvTheme.textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _xtreamUserController,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                      ),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFF0F111A),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: Color(0xFF262C3D),
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: TvTheme.primaryAccent,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                child: _buildCompactField(
+                  controller: _xtreamUserController,
+                  label: 'Username',
+                  hint: 'Username',
+                  icon: Icons.person_outline_rounded,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'PASSWORD',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: TvTheme.textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _xtreamPassController,
-                      obscureText: true,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                      ),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFF0F111A),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: Color(0xFF262C3D),
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: TvTheme.primaryAccent,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                child: _buildCompactField(
+                  controller: _xtreamPassController,
+                  label: 'Password',
+                  hint: 'Password',
+                  icon: Icons.lock_outline_rounded,
+                  obscureText: true,
                 ),
               ),
             ],
