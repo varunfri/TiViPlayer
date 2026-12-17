@@ -18,6 +18,8 @@ Widget buildShakaPlayer({
   VoidCallback? onPause,
   ValueChanged<String>? onError,
   VoidCallback? onLoaded,
+  void Function(Duration position, Duration duration)? onProgress,
+  void Function(Future<void> Function(Duration target) seekFn)? onSeekReady,
 }) {
   return ShakaPlayerWeb(
     key: key,
@@ -31,6 +33,8 @@ Widget buildShakaPlayer({
     onPause: onPause,
     onError: onError,
     onLoaded: onLoaded,
+    onProgress: onProgress,
+    onSeekReady: onSeekReady,
   );
 }
 
@@ -45,6 +49,9 @@ class ShakaPlayerWeb extends StatefulWidget {
   final VoidCallback? onPause;
   final ValueChanged<String>? onError;
   final VoidCallback? onLoaded;
+  final void Function(Duration position, Duration duration)? onProgress;
+  final void Function(Future<void> Function(Duration target) seekFn)?
+  onSeekReady;
 
   const ShakaPlayerWeb({
     super.key,
@@ -58,6 +65,8 @@ class ShakaPlayerWeb extends StatefulWidget {
     this.onPause,
     this.onError,
     this.onLoaded,
+    this.onProgress,
+    this.onSeekReady,
   });
 
   @override
@@ -72,6 +81,8 @@ class _ShakaPlayerWebState extends State<ShakaPlayerWeb> {
   bool _isDisposed = false;
   StreamSubscription? _playSub;
   StreamSubscription? _pauseSub;
+  StreamSubscription? _timeUpdateSub;
+  StreamSubscription? _durationSub;
 
   @override
   void initState() {
@@ -101,6 +112,29 @@ class _ShakaPlayerWebState extends State<ShakaPlayerWeb> {
 
     _pauseSub = video.onPause.listen((_) {
       if (!_isDisposed) widget.onPause?.call();
+    });
+
+    void emitProgress() {
+      if (_isDisposed) return;
+      final cur = video.currentTime;
+      final dur = video.duration;
+      final posDur = (cur.isFinite && cur >= 0)
+          ? Duration(milliseconds: (cur * 1000).round())
+          : Duration.zero;
+      final totDur = (dur.isFinite && dur > 0)
+          ? Duration(milliseconds: (dur * 1000).round())
+          : Duration.zero;
+      widget.onProgress?.call(posDur, totDur);
+    }
+
+    _timeUpdateSub = video.onTimeUpdate.listen((_) => emitProgress());
+    _durationSub = video.onDurationChange.listen((_) => emitProgress());
+
+    widget.onSeekReady?.call((target) async {
+      if (!_isDisposed && _videoElement != null) {
+        _videoElement!.currentTime = target.inMilliseconds / 1000.0;
+        emitProgress();
+      }
     });
 
     _videoElement = video;
@@ -226,6 +260,8 @@ class _ShakaPlayerWebState extends State<ShakaPlayerWeb> {
     _isDisposed = true;
     _playSub?.cancel();
     _pauseSub?.cancel();
+    _timeUpdateSub?.cancel();
+    _durationSub?.cancel();
     try {
       _shakaPlayer?.destroy();
     } catch (_) {}

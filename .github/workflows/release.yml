@@ -76,13 +76,31 @@ jobs:
           }
           EOF
 
+      - name: Configure Android Signing (if secrets provided)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+            cat <<EOF > android/key.properties
+          storePassword=$STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=release.jks
+          EOF
+          fi
+
       - name: Build Android Release APK
         run: |
           TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
           BUILD_NAME="${TAG_NAME#v}"
           BUILD_FLAG=""
-          if [[ "$BUILD_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            BUILD_FLAG="--build-name=$BUILD_NAME"
+          if [[ "$BUILD_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            BUILD_NUM=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+            BUILD_FLAG="--build-name=$BUILD_NAME --build-number=$BUILD_NUM"
           fi
           for attempt in 1 2 3; do
             flutter build apk --release --android-skip-build-dependency-validation $BUILD_FLAG && break

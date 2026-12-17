@@ -2644,6 +2644,23 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         isMuted: widget.isMuted,
         drmLicenseUrl: widget.channel?.drmLicenseUrl,
         fit: fit,
+        onSeekReady: (seekFn) {
+          if (mounted) {
+            context.read<TvStateProvider>().registerSeekCallback(seekFn);
+          }
+        },
+        onProgress: (pos, dur) {
+          if (!mounted) return;
+          final tvState = context.read<TvStateProvider>();
+          if (_pendingResumePosition != null &&
+              dur > const Duration(seconds: 15) &&
+              _pendingResumePosition! < dur - const Duration(seconds: 10)) {
+            final target = _pendingResumePosition!;
+            _pendingResumePosition = null;
+            tvState.seekTo(target);
+          }
+          tvState.updatePlaybackProgress(position: pos, duration: dur);
+        },
         onLoaded: () {
           if (mounted) {
             setState(() {

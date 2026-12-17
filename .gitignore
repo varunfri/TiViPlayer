@@ -46,3 +46,5 @@ app.*.map.json
 
 #  ignore chat history
 .agents/CHAT_HISTORY.md
+# Widget Preview related
+.widget_preview/

@@ -14,6 +14,9 @@ class ShakaPlayerView extends StatelessWidget {
   final VoidCallback? onPause;
   final ValueChanged<String>? onError;
   final VoidCallback? onLoaded;
+  final void Function(Duration position, Duration duration)? onProgress;
+  final void Function(Future<void> Function(Duration target) seekFn)?
+  onSeekReady;
 
   const ShakaPlayerView({
     super.key,
@@ -27,6 +30,8 @@ class ShakaPlayerView extends StatelessWidget {
     this.onPause,
     this.onError,
     this.onLoaded,
+    this.onProgress,
+    this.onSeekReady,
   });
 
   @override
@@ -43,6 +48,8 @@ class ShakaPlayerView extends StatelessWidget {
       onPause: onPause,
       onError: onError,
       onLoaded: onLoaded,
+      onProgress: onProgress,
+      onSeekReady: onSeekReady,
     );
   }
 }
