@@ -223,31 +223,6 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
     } catch (_) {}
   }
 
-  String get _fileName =>
-      widget.info.assetName ??
-      (AppPlatform.isAndroid
-          ? 'TiviPlayer-${widget.info.tagName}.apk'
-          : 'TiviPlayer-${widget.info.tagName}.dmg');
-
-  @override
-  void initState() {
-    super.initState();
-    _checkCachedInstaller();
-  }
-
-  Future<void> _checkCachedInstaller() async {
-    if (AppPlatform.isWeb || widget.info.downloadUrl == null) return;
-    try {
-      final cached = await installer.isUpdateDownloaded(_fileName);
-      if (mounted && cached) {
-        setState(() {
-          _alreadyDownloaded = true;
-          _statusMessage = 'Update package already downloaded. Ready to install.';
-        });
-      }
-    } catch (_) {}
-  }
-
   String _formatMb(int bytes) =>
       '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 
@@ -262,11 +237,6 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
     final isCached = await installer
         .isUpdateDownloaded(_fileName)
         .catchError((_) => false);
-
-    if (!mounted) return;
-    final isCached = await installer.isUpdateDownloaded(_fileName).catchError(
-      (_) => false,
-    );
 
     if (!mounted) return;
     setState(() {
