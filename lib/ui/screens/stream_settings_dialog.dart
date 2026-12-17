@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
@@ -60,182 +61,233 @@ class _StreamSettingsDialogState extends State<StreamSettingsDialog> {
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 12 : 40,
-        vertical: isMobile ? 20 : 30,
+        horizontal: isMobile ? 12 : 36,
+        vertical: isMobile ? 12 : 24,
       ),
-      child: Container(
-        width: double.infinity,
-        constraints: BoxConstraints(
-          maxWidth: 720,
-          maxHeight: math.min(size.height - 32, 560),
-        ),
-        decoration: BoxDecoration(
-          color: TvTheme.surfaceElevated.withValues(alpha: 0.98),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: TvTheme.borderSubtle, width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.8),
-              blurRadius: 32,
-              offset: const Offset(0, 12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            width: double.infinity,
+            constraints: BoxConstraints(
+              maxWidth: 660,
+              maxHeight: math.min(size.height - 24, 430),
             ),
-          ],
-        ),
-        child: Column(
-          children: [
-            // Header Bar
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: isMobile ? 14 : 24,
-                vertical: isMobile ? 12 : 16,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.68),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.15),
+                width: 1.2,
               ),
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: TvTheme.borderSubtle)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: TvTheme.surface,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: TvTheme.borderSubtle),
+            ),
+            child: Column(
+              children: [
+                // Compact Header Bar with Logo & Wrapped Title
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isMobile ? 12 : 18,
+                    vertical: isMobile ? 8 : 12,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: tvState.activePlayingChannel?.logoUrl != null
-                        ? Image.network(
-                            tvState.activePlayingChannel!.logoUrl!,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => const Icon(
-                              Icons.live_tv_rounded,
-                              color: TvTheme.primaryAccent,
-                              size: 22,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14),
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: tvState.activePlayingChannel?.logoUrl != null
+                            ? Image.network(
+                                tvState.activePlayingChannel!.logoUrl!,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.live_tv_rounded,
+                                  color: TvTheme.primaryAccent,
+                                  size: 20,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.live_tv_rounded,
+                                color: TvTheme.primaryAccent,
+                                size: 20,
+                              ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              tvState.activePlayingChannel?.name ??
+                                  'Live Stream',
+                              maxLines: 2,
+                              softWrap: true,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: isMobile ? 14 : 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                                height: 1.2,
+                              ),
                             ),
-                          )
-                        : const Icon(
-                            Icons.live_tv_rounded,
-                            color: TvTheme.primaryAccent,
-                            size: 22,
-                          ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          tvState.activePlayingChannel?.name ?? 'Live Stream',
-                          maxLines: 2,
-                          softWrap: true,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: isMobile ? 15 : 17,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                            height: 1.2,
-                          ),
+                            const Text(
+                              'Stream & Playback Settings',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: TvTheme.textMuted,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'Stream & Playback Settings',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: TvTheme.textMuted,
-                          ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white70,
+                          size: 20,
                         ),
-                      ],
-                    ),
+                        tooltip: 'Close (ESC)',
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white70,
-                    ),
-                    tooltip: 'Close (ESC)',
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-
-            // Tab Navigation Row (horizontally scrollable on mobile)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              color: Colors.black.withValues(alpha: 0.2),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _buildTabButton(
-                      0,
-                      'Video Quality',
-                      Icons.high_quality_rounded,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildTabButton(
-                      1,
-                      'Aspect Ratio',
-                      Icons.aspect_ratio_rounded,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildTabButton(
-                      2,
-                      'Audio Tracks',
-                      Icons.audiotrack_rounded,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildTabButton(3, 'Subtitles', Icons.subtitles_rounded),
-                    const SizedBox(width: 8),
-                    _buildTabButton(4, 'Buffer & Speed', Icons.speed_rounded),
-                  ],
                 ),
-              ),
-            ),
 
-            const Divider(color: TvTheme.borderSubtle, height: 1),
+                // 2-Column Sidebar + Content Body
+                Expanded(
+                  child: Row(
+                    children: [
+                      // Left Option Sidebar
+                      Container(
+                        width: isMobile ? 142 : 172,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 10,
+                        ),
+                        child: ListView(
+                          children: [
+                            _buildTabButton(
+                              0,
+                              'Video Quality',
+                              Icons.high_quality_rounded,
+                              isMobile: isMobile,
+                            ),
+                            const SizedBox(height: 6),
+                            _buildTabButton(
+                              1,
+                              'Aspect Ratio',
+                              Icons.aspect_ratio_rounded,
+                              isMobile: isMobile,
+                            ),
+                            const SizedBox(height: 6),
+                            _buildTabButton(
+                              2,
+                              'Audio Tracks',
+                              Icons.audiotrack_rounded,
+                              isMobile: isMobile,
+                            ),
+                            const SizedBox(height: 6),
+                            _buildTabButton(
+                              3,
+                              'Subtitles',
+                              Icons.subtitles_rounded,
+                              isMobile: isMobile,
+                            ),
+                            const SizedBox(height: 6),
+                            _buildTabButton(
+                              4,
+                              'Buffer & Speed',
+                              Icons.speed_rounded,
+                              isMobile: isMobile,
+                            ),
+                          ],
+                        ),
+                      ),
 
-            // Tab Content Body
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.all(isMobile ? 14 : 24),
-                child: _buildTabContent(tvState, player),
-              ),
+                      // Vertical Accent Divider
+                      Container(
+                        width: 1,
+                        color: TvTheme.primary.withValues(alpha: 0.45),
+                      ),
+
+                      // Right Settings Content
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.all(isMobile ? 10 : 16),
+                          child: _buildTabContent(tvState, player),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildTabButton(int index, String label, IconData icon) {
+  Widget _buildTabButton(
+    int index,
+    String label,
+    IconData icon, {
+    bool isMobile = false,
+  }) {
     final isSelected = _selectedTabIndex == index;
     return InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       onTap: () => setState(() => _selectedTabIndex = index),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 10 : 12,
+          vertical: isMobile ? 9 : 11,
+        ),
         decoration: BoxDecoration(
-          color: isSelected ? TvTheme.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          color: isSelected
+              ? TvTheme.primary
+              : Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected
+                ? TvTheme.primary
+                : Colors.white.withValues(alpha: 0.08),
+          ),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               icon,
-              size: 16,
+              size: isMobile ? 15 : 17,
               color: isSelected ? Colors.white : TvTheme.textMuted,
             ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                color: isSelected ? Colors.white : Colors.white70,
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: isMobile ? 11.5 : 13,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                  color: isSelected ? Colors.white : Colors.white70,
+                ),
               ),
             ),
           ],

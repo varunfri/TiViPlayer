@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
+import 'package:toastification/toastification.dart';
 import 'package:window_manager/window_manager.dart';
 import 'providers/tv_state_provider.dart';
 import 'services/app_platform.dart';
@@ -33,11 +34,13 @@ class TiviPlayerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'TiviPlayer TV',
-      debugShowCheckedModeBanner: false,
-      theme: TvTheme.themeData,
-      home: const TvHomeScreen(),
+    return ToastificationWrapper(
+      child: MaterialApp(
+        title: 'TiviPlayer TV',
+        debugShowCheckedModeBanner: false,
+        theme: TvTheme.themeData,
+        home: const TvHomeScreen(),
+      ),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:toastification/toastification.dart';
 import '../theme.dart';
 
 enum TvToastType { info, success, warning, error }
@@ -18,8 +19,6 @@ class TvToast {
     _dismissTimer?.cancel();
     _currentEntry?.remove();
     _currentEntry = null;
-
-    final overlay = Overlay.of(context, rootOverlay: true);
 
     Color accentColor;
     IconData defaultIcon;
@@ -42,6 +41,53 @@ class TvToast {
         defaultIcon = Icons.info_outline_rounded;
         break;
     }
+
+    final isMobile = MediaQuery.sizeOf(context).width < 700;
+    if (isMobile) {
+      try {
+        final ToastificationType toastType;
+        switch (type) {
+          case TvToastType.success:
+            toastType = ToastificationType.success;
+            break;
+          case TvToastType.warning:
+            toastType = ToastificationType.warning;
+            break;
+          case TvToastType.error:
+            toastType = ToastificationType.error;
+            break;
+          case TvToastType.info:
+            toastType = ToastificationType.info;
+            break;
+        }
+        toastification.dismissAll(delayForAnimation: false);
+        toastification.show(
+          context: context,
+          type: toastType,
+          style: ToastificationStyle.flat,
+          alignment: Alignment.bottomCenter,
+          autoCloseDuration: duration,
+          backgroundColor: TvTheme.surfaceElevated,
+          foregroundColor: Colors.white,
+          primaryColor: accentColor,
+          borderSide: BorderSide(color: accentColor.withValues(alpha: 0.45)),
+          borderRadius: BorderRadius.circular(12),
+          showProgressBar: false,
+          dragToClose: true,
+          title: Text(
+            message,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+        );
+        return;
+      } catch (_) {}
+    }
+
+    final overlay = Overlay.of(context, rootOverlay: true);
 
     final entry = OverlayEntry(
       builder: (context) => _TvToastWidget(

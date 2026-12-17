@@ -88,6 +88,7 @@ class TvStateProvider extends ChangeNotifier {
   String? _parentalPin;
   bool _useBiometricForLock = true;
   bool _autoCheckUpdates = true;
+  bool _betaUpdatesEnabled = false;
   bool _isCheckingUpdate = false;
   AppUpdateInfo? _availableUpdate;
   String _appVersion = '1.0.0';
@@ -250,6 +251,7 @@ class TvStateProvider extends ChangeNotifier {
   bool get useBiometricForLock => _useBiometricForLock;
   bool get hasAnyLockedPlaylists => _lockedPlaylistIds.isNotEmpty;
   bool get autoCheckUpdates => _autoCheckUpdates;
+  bool get betaUpdatesEnabled => _betaUpdatesEnabled;
   bool get isCheckingUpdate => _isCheckingUpdate;
   AppUpdateInfo? get availableUpdate => _availableUpdate;
   String get appVersion => _appVersion;
@@ -781,14 +783,23 @@ class TvStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setBetaUpdatesEnabled(bool enabled) {
+    _betaUpdatesEnabled = enabled;
+    _persistedSettings['beta_updates_enabled'] = enabled ? '1' : '0';
+    _db.saveSetting('beta_updates_enabled', enabled ? '1' : '0').ignore();
+    notifyListeners();
+  }
+
   Future<AppUpdateInfo?> checkForAppUpdates({bool silent = false}) async {
     if (_isCheckingUpdate) return _availableUpdate;
     _isCheckingUpdate = true;
     if (!silent) notifyListeners();
     try {
       _appVersion = await AppUpdateService.getCurrentVersion();
-      final info = await AppUpdateService.checkForUpdate();
-      if (info != null && info.hasUpdate) {
+      final info = await AppUpdateService.checkForUpdate(
+        includeBeta: _betaUpdatesEnabled,
+      );
+      if (info != null && info.hasUpdateFor(includeBeta: _betaUpdatesEnabled)) {
         _availableUpdate = info;
       } else {
         _availableUpdate = null;
@@ -969,6 +980,9 @@ class TvStateProvider extends ChangeNotifier {
       }
       if (_persistedSettings.containsKey('auto_check_updates')) {
         _autoCheckUpdates = _persistedSettings['auto_check_updates'] != '0';
+      }
+      if (_persistedSettings.containsKey('beta_updates_enabled')) {
+        _betaUpdatesEnabled = _persistedSettings['beta_updates_enabled'] == '1';
       }
       if (_persistedSettings.containsKey('channel_sort_mode')) {
         _channelSortMode = ChannelSortMode.values.firstWhere(

@@ -395,8 +395,10 @@ class SettingsScreen extends StatelessWidget {
                     iconColor: Colors.greenAccent,
                     title: 'Update Now (${tvState.availableUpdate!.tagName})',
                     subtitle: 'Download & install latest release from GitHub',
-                    onTap: () =>
-                        AppUpdateService.launchUpdate(tvState.availableUpdate!),
+                    onTap: () => AppUpdateService.showUpdateDialog(
+                      context,
+                      tvState.availableUpdate!,
+                    ),
                   ),
                 ],
                 _divider(),
@@ -407,6 +409,15 @@ class SettingsScreen extends StatelessWidget {
                   subtitle: 'Check GitHub Releases automatically on startup',
                   value: tvState.autoCheckUpdates,
                   onChanged: tvState.setAutoCheckUpdates,
+                ),
+                _divider(),
+                _buildSwitchTile(
+                  icon: Icons.science_outlined,
+                  iconColor: TvTheme.accentGold,
+                  title: 'Enable Beta Updates',
+                  subtitle: 'Include minor build-number & pre-release updates',
+                  value: tvState.betaUpdatesEnabled,
+                  onChanged: tvState.setBetaUpdatesEnabled,
                 ),
                 _divider(),
                 _buildTile(
