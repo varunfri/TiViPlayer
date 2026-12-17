@@ -14,6 +14,17 @@ class PlaylistManagerDialog extends StatefulWidget {
 
   const PlaylistManagerDialog({super.key, this.initialTabIndex = 0});
 
+  /// Presents the playlist manager as a modal bottom sheet.
+  static Future<void> show(BuildContext context, {int initialTabIndex = 0}) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => PlaylistManagerDialog(initialTabIndex: initialTabIndex),
+    );
+  }
+
   @override
   State<PlaylistManagerDialog> createState() => _PlaylistManagerDialogState();
 }
@@ -729,309 +740,336 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
   Widget build(BuildContext context) {
     final tvState = context.watch<TvStateProvider>();
     final size = MediaQuery.sizeOf(context);
+    final viewInsets = MediaQuery.viewInsetsOf(context);
     final isMobile = size.width < 700;
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 12 : 36,
-        vertical: isMobile ? 16 : 24,
-      ),
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: 740,
-          maxHeight: math.min(size.height - 32, 700),
-        ),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF141724), Color(0xFF0C0E16)],
+    return Padding(
+      padding: EdgeInsets.only(bottom: viewInsets.bottom),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: isMobile ? double.infinity : 760,
+            maxHeight: isMobile
+                ? size.height * 0.9
+                : math.min(size.height * 0.88, 720),
           ),
-          border: Border.all(color: const Color(0xFF282E42), width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.65),
-              blurRadius: 36,
-              spreadRadius: 4,
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF141724), Color(0xFF0C0E16)],
             ),
-          ],
-        ),
-        child: Padding(
-          padding: EdgeInsets.all(isMobile ? 16 : 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [TvTheme.primary, TvTheme.accentGold],
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: TvTheme.primary.withValues(alpha: 0.35),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.playlist_play_rounded,
-                      color: Colors.white,
-                      size: 26,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Playlist Manager',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: isMobile ? 18 : 21,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${tvState.playlists.length} playlists • Switch, sync EPG, or import M3U sources',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: TvTheme.textMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.white.withValues(alpha: 0.05),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: TvTheme.textMuted,
-                      size: 20,
-                    ),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // Modern Tab Navigation Bar
-              Container(
-                decoration: BoxDecoration(
-                  color: TvTheme.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: TvTheme.borderSubtle),
-                ),
-                padding: const EdgeInsets.all(4),
-                child: TabBar(
-                  controller: _tabController,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  indicator: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    gradient: const LinearGradient(
-                      colors: [TvTheme.primary, TvTheme.accentGold],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: TvTheme.primary.withValues(alpha: 0.35),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  indicatorSize: TabBarIndicatorSize.tab,
-                  dividerColor: Colors.transparent,
-                  labelColor: Colors.white,
-                  unselectedLabelColor: TvTheme.textMuted,
-                  labelStyle: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12.5,
-                  ),
-                  labelPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 3,
-                  ),
-                  tabs: [
-                    Tab(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.layers_rounded, size: 16),
-                          const SizedBox(width: 6),
-                          Text('My Playlists (${tvState.playlists.length})'),
-                        ],
-                      ),
-                    ),
-                    const Tab(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.add_link_rounded, size: 16),
-                          SizedBox(width: 6),
-                          Text('Add M3U URL'),
-                        ],
-                      ),
-                    ),
-                    const Tab(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.upload_file_rounded, size: 16),
-                          SizedBox(width: 6),
-                          Text('Add Local File'),
-                        ],
-                      ),
-                    ),
-                    const Tab(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.dns_rounded, size: 16),
-                          SizedBox(width: 6),
-                          Text('Xtream API'),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Error banner if any
-              if (tvState.errorMessage != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.redAccent.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Colors.redAccent.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.error_outline_rounded,
-                        color: Colors.redAccent,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          tvState.errorMessage!,
-                          style: const TextStyle(
-                            color: Colors.redAccent,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-
-              // Tab Views
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildMyPlaylistsTab(tvState),
-                    _buildAddM3uUrlTab(tvState),
-                    _buildAddLocalFileTab(tvState),
-                    _buildAddXtreamTab(tvState),
-                  ],
-                ),
-              ),
-
-              const Divider(color: TvTheme.borderSubtle, height: 20),
-
-              // Bottom Toolbar (Safe responsive Row, no Spacer in Wrap)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  TextButton.icon(
-                    onPressed: () async {
-                      await tvState.loadDemoPlaylist();
-                      if (context.mounted) {
-                        TvToast.success(
-                          context,
-                          'Reset demo channels playlist',
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.restore_rounded, size: 16),
-                    label: const Text(
-                      'Load Demo Channels',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    style: TextButton.styleFrom(
-                      foregroundColor: TvTheme.textMuted,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                    ),
-                  ),
-                  if (tvState.selectedPlaylist != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF161926),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFF282E42)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF10B981),
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Active: ${tvState.selectedPlaylist!.name}',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
+            border: const Border(
+              top: BorderSide(color: Color(0xFF282E42), width: 1.2),
+              left: BorderSide(color: Color(0xFF282E42), width: 1.2),
+              right: BorderSide(color: Color(0xFF282E42), width: 1.2),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.65),
+                blurRadius: 36,
+                spreadRadius: 4,
               ),
             ],
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                isMobile ? 16 : 24,
+                10,
+                isMobile ? 16 : 24,
+                isMobile ? 14 : 20,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Bottom sheet drag handle
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  // Header
+                  Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [TvTheme.primary, TvTheme.accentGold],
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: [
+                            BoxShadow(
+                              color: TvTheme.primary.withValues(alpha: 0.35),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.playlist_play_rounded,
+                          color: Colors.white,
+                          size: 26,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Playlist Manager',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: isMobile ? 18 : 21,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${tvState.playlists.length} playlists • Switch, sync EPG, or import M3U sources',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: TvTheme.textMuted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.05),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: TvTheme.textMuted,
+                          size: 20,
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Modern Tab Navigation Bar
+                  Container(
+                    decoration: BoxDecoration(
+                      color: TvTheme.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: TvTheme.borderSubtle),
+                    ),
+                    padding: const EdgeInsets.all(4),
+                    child: TabBar(
+                      controller: _tabController,
+                      isScrollable: true,
+                      tabAlignment: TabAlignment.start,
+                      indicator: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        gradient: const LinearGradient(
+                          colors: [TvTheme.primary, TvTheme.accentGold],
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: TvTheme.primary.withValues(alpha: 0.35),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      indicatorSize: TabBarIndicatorSize.tab,
+                      dividerColor: Colors.transparent,
+                      labelColor: Colors.white,
+                      unselectedLabelColor: TvTheme.textMuted,
+                      labelStyle: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                      ),
+                      labelPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 3,
+                      ),
+                      tabs: [
+                        Tab(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.layers_rounded, size: 16),
+                              const SizedBox(width: 6),
+                              Text(
+                                'My Playlists (${tvState.playlists.length})',
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Tab(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.add_link_rounded, size: 16),
+                              SizedBox(width: 6),
+                              Text('Add M3U URL'),
+                            ],
+                          ),
+                        ),
+                        const Tab(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.upload_file_rounded, size: 16),
+                              SizedBox(width: 6),
+                              Text('Add Local File'),
+                            ],
+                          ),
+                        ),
+                        const Tab(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.dns_rounded, size: 16),
+                              SizedBox(width: 6),
+                              Text('Xtream API'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Error banner if any
+                  if (tvState.errorMessage != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.redAccent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: Colors.redAccent.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: Colors.redAccent,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              tvState.errorMessage!,
+                              style: const TextStyle(
+                                color: Colors.redAccent,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  // Tab Views
+                  Expanded(
+                    child: TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _buildMyPlaylistsTab(tvState),
+                        _buildAddM3uUrlTab(tvState),
+                        _buildAddLocalFileTab(tvState),
+                        _buildAddXtreamTab(tvState),
+                      ],
+                    ),
+                  ),
+
+                  const Divider(color: TvTheme.borderSubtle, height: 20),
+
+                  // Bottom Toolbar (Safe responsive Row, no Spacer in Wrap)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () async {
+                          await tvState.loadDemoPlaylist();
+                          if (context.mounted) {
+                            TvToast.success(
+                              context,
+                              'Reset demo channels playlist',
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.restore_rounded, size: 16),
+                        label: const Text(
+                          'Load Demo Channels',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: TvTheme.textMuted,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                        ),
+                      ),
+                      if (tvState.selectedPlaylist != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF161926),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFF282E42)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFF10B981),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Active: ${tvState.selectedPlaylist!.name}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

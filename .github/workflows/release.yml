@@ -252,6 +252,7 @@ jobs:
         with:
           tag_name: ${{ github.event.release.tag_name || github.ref_name }}
           files: all-artifacts/*
+          body_path: release-notes.md
           generate_release_notes: true
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '+') || contains(github.ref_name, '-') }}

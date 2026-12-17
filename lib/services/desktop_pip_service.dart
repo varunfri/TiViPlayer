@@ -71,6 +71,10 @@ class DesktopPipService {
       final double posY = workPos.dy + workArea.height - pipHeight - margin;
 
       // 4. Configure window manager to display over all other applications
+      await windowManager.setTitleBarStyle(
+        TitleBarStyle.hidden,
+        windowButtonVisibility: false,
+      );
       await windowManager.setMinimumSize(const Size(240, 135));
       await windowManager.setSize(Size(pipWidth, pipHeight));
       await windowManager.setPosition(Offset(posX, posY));
@@ -93,8 +97,12 @@ class DesktopPipService {
     if (!AppPlatform.isDesktop || !_isInPip) return false;
 
     try {
-      // 1. Remove always-on-top so the window behaves normally
+      // 1. Remove always-on-top and restore window title bar
       await windowManager.setAlwaysOnTop(false);
+      await windowManager.setTitleBarStyle(
+        TitleBarStyle.normal,
+        windowButtonVisibility: true,
+      );
 
       // 2. Restore previous window minimum size & dimensions
       await windowManager.setMinimumSize(const Size(800, 500));

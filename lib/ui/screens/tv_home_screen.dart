@@ -722,9 +722,16 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           });
           return;
         }
-        if (tvState.isPlaying && tvState.pipEnabled && tvState.autoPipOnBack) {
-          // While browsing in portrait with active video, Back key smoothly floats to PiP!
+        if (tvState.isPlaying &&
+            tvState.pipEnabled &&
+            (tvState.isPipMode || tvState.autoPipOnBack)) {
+          // When Background PiP is enabled, leaving via Back from In-App PiP
+          // transitions smoothly into OS-level PiP over other apps.
           tvState.enterSystemPip(context: context);
+          return;
+        }
+        if (tvState.isPipMode) {
+          tvState.setPipMode(false);
           return;
         }
         final now = DateTime.now();
@@ -771,51 +778,67 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     Widget playerWidget,
   ) {
     if (tvState.isEpgOverlayVisible) {
-      return SafeArea(
-        bottom: _mobileNavIndex != 1,
-        child: Column(
-          children: [
-            // 1. TOP VIDEO PLAYER (Split view ONLY on Channels tab)
-            if (_mobileNavIndex == 1)
-              Container(
-                color: Colors.black,
-                child: AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(child: playerWidget),
-                      if (!_hasPlayerError)
-                        VlcMobilePlayerOverlay(
-                          tvState: tvState,
-                          isFullscreen: false,
-                          onToggleFullscreen: () =>
-                              _enterFullscreenLandscape(tvState),
-                        ),
-                    ],
+      final isMobileFloatingPip =
+          tvState.isPipMode && tvState.isEpgOverlayVisible;
+      return Stack(
+        children: [
+          SafeArea(
+            bottom: _mobileNavIndex != 1 || isMobileFloatingPip,
+            child: Column(
+              children: [
+                // 1. TOP VIDEO PLAYER (Split view ONLY on Channels tab when not in floating PiP)
+                if (_mobileNavIndex == 1 && !isMobileFloatingPip)
+                  Container(
+                    color: Colors.black,
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(child: playerWidget),
+                          if (!_hasPlayerError)
+                            VlcMobilePlayerOverlay(
+                              tvState: tvState,
+                              isFullscreen: false,
+                              onToggleFullscreen: () =>
+                                  _enterFullscreenLandscape(tvState),
+                              onEnterPip: () => _enterInAppPip(tvState),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                // 2. TAB CONTENT (Full screen for Playlists, Guide, Favorites, DVR)
+                Expanded(
+                  child: Container(
+                    color: TvTheme.background,
+                    child: Column(
+                      children: [
+                        if (_mobileNavIndex == 1 || _mobileNavIndex == 3) ...[
+                          _buildTopBar(context, tvState, true),
+                          if (_mobileNavIndex == 1)
+                            _buildMobileCategoriesRow(context, tvState),
+                          const Divider(color: TvTheme.borderSubtle, height: 1),
+                        ],
+                        Expanded(child: _buildMobileTabBody(context, tvState)),
+                        _buildMobileBottomNav(context, tvState),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-
-            // 2. TAB CONTENT (Full screen for Playlists, Guide, Favorites, DVR)
-            Expanded(
-              child: Container(
-                color: TvTheme.background,
-                child: Column(
-                  children: [
-                    if (_mobileNavIndex == 1 || _mobileNavIndex == 3) ...[
-                      _buildTopBar(context, tvState, true),
-                      if (_mobileNavIndex == 1)
-                        _buildMobileCategoriesRow(context, tvState),
-                      const Divider(color: TvTheme.borderSubtle, height: 1),
-                    ],
-                    Expanded(child: _buildMobileTabBody(context, tvState)),
-                    _buildMobileBottomNav(context, tvState),
-                  ],
-                ),
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+          if (isMobileFloatingPip)
+            _buildFloatingPipCard(
+              context,
+              tvState,
+              playerWidget,
+              true,
+              MediaQuery.sizeOf(context),
+              bottomOffset: 72.0,
+            ),
+        ],
       );
     }
 
@@ -829,6 +852,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             isFullscreen: true,
             onToggleFullscreen: () => _exitFullscreenPortrait(tvState),
             onOpenChannels: () => tvState.toggleBottomChannelList(),
+            onEnterPip: () => _enterInAppPip(tvState),
           ),
         if (tvState.showBottomChannelList)
           Positioned(
@@ -853,6 +877,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     }
     if (_mobileNavIndex == 4) {
       return const RecordingsScreen(isEmbedded: true);
+    }
+
+    if (_mobileNavIndex == 5) {
+      return const SettingsScreen();
     }
     return Column(
       children: [
@@ -1016,23 +1044,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                 icon: const Icon(Icons.add_rounded, color: TvTheme.primary),
                 tooltip: 'Add / Manage Playlists',
                 onPressed: () {
-                  showDialog(
-                    context: context,
-                    builder: (_) => const PlaylistManagerDialog(),
-                  );
-                },
-              ),
-              IconButton(
-                icon: const Icon(
-                  Icons.settings_outlined,
-                  color: Colors.white70,
-                  size: 21,
-                ),
-                tooltip: 'Settings',
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                  );
+                  PlaylistManagerDialog.show(context);
                 },
               ),
             ],
@@ -1047,10 +1059,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                       backgroundColor: TvTheme.primary,
                     ),
                     onPressed: () {
-                      showDialog(
-                        context: context,
-                        builder: (_) => const PlaylistManagerDialog(),
-                      );
+                      PlaylistManagerDialog.show(context);
                     },
                     icon: const Icon(Icons.add_rounded),
                     label: const Text('Add Playlist'),
@@ -1258,6 +1267,15 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
             label: 'DVR',
           ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined, size: 20),
+            selectedIcon: Icon(
+              Icons.settings_rounded,
+              size: 20,
+              color: Colors.redAccent,
+            ),
+            label: 'Settings',
+          ),
         ],
       ),
     );
@@ -1313,6 +1331,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               isFullscreen: true,
               onToggleFullscreen: () => _exitFullscreenPortrait(tvState),
               onOpenChannels: () => tvState.toggleBottomChannelList(),
+              onEnterPip: () => _enterInAppPip(tvState),
             ),
 
           // 2. OVERLAY HUD & TV GUIDE
@@ -1622,18 +1641,26 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     );
   }
 
+  void _enterInAppPip(TvStateProvider tvState) {
+    if (!tvState.isEpgOverlayVisible) {
+      _exitFullscreenPortrait(tvState);
+    }
+    tvState.enterInAppPip();
+  }
+
   Widget _buildFloatingPipCard(
     BuildContext context,
     TvStateProvider tvState,
     Widget playerWidget,
     bool isMobile,
-    Size size,
-  ) {
+    Size size, {
+    double? bottomOffset,
+  }) {
     final channel = tvState.activePlayingChannel;
-    final pipWidth = isMobile ? (size.width * 0.58).clamp(180.0, 260.0) : 360.0;
+    final pipWidth = isMobile ? (size.width * 0.54).clamp(180.0, 240.0) : 360.0;
     final pipHeight = pipWidth * 9 / 16;
     final pipRight = isMobile ? 12.0 : 24.0;
-    final pipBottom = isMobile ? 16.0 : 24.0;
+    final pipBottom = bottomOffset ?? (isMobile ? 16.0 : 24.0);
 
     return Positioned(
       bottom: pipBottom,
@@ -1799,10 +1826,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: () {
-                    showDialog(
-                      context: context,
-                      builder: (_) => const PlaylistManagerDialog(),
-                    );
+                    PlaylistManagerDialog.show(context);
                   },
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -1941,26 +1965,26 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                   ),
 
                   // Settings Screen
-                  IconButton(
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    icon: const Icon(
-                      Icons.settings_outlined,
-                      size: 20,
-                      color: Colors.white70,
-                    ),
-                    tooltip: 'Settings',
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const SettingsScreen(),
-                        ),
-                      );
-                    },
-                  ),
+                  // IconButton(
+                  //   padding: EdgeInsets.zero,
+                  //   constraints: const BoxConstraints(
+                  //     minWidth: 36,
+                  //     minHeight: 36,
+                  //   ),
+                  //   icon: const Icon(
+                  //     Icons.settings_outlined,
+                  //     size: 20,
+                  //     color: Colors.white70,
+                  //   ),
+                  //   tooltip: 'Settings',
+                  //   onPressed: () {
+                  //     Navigator.of(context).push(
+                  //       MaterialPageRoute(
+                  //         builder: (_) => const SettingsScreen(),
+                  //       ),
+                  //     );
+                  //   },
+                  // ),
 
                   // Fullscreen Video Toggle
                   IconButton(
@@ -2165,10 +2189,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           InkWell(
             borderRadius: BorderRadius.circular(10),
             onTap: () {
-              showDialog(
-                context: context,
-                builder: (_) => const PlaylistManagerDialog(),
-              );
+              PlaylistManagerDialog.show(context);
             },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
@@ -2346,10 +2367,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                           onTap: () {
                             Future.delayed(Duration.zero, () {
                               if (context.mounted) {
-                                showDialog(
-                                  context: context,
-                                  builder: (_) => const PlaylistManagerDialog(),
-                                );
+                                PlaylistManagerDialog.show(context);
                               }
                             });
                           },

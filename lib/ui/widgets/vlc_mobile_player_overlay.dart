@@ -12,6 +12,7 @@ class VlcMobilePlayerOverlay extends StatefulWidget {
   final bool isFullscreen;
   final VoidCallback onToggleFullscreen;
   final VoidCallback? onOpenChannels;
+  final VoidCallback? onEnterPip;
 
   const VlcMobilePlayerOverlay({
     super.key,
@@ -19,6 +20,7 @@ class VlcMobilePlayerOverlay extends StatefulWidget {
     required this.isFullscreen,
     required this.onToggleFullscreen,
     this.onOpenChannels,
+    this.onEnterPip,
   });
 
   @override
@@ -420,17 +422,22 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
               ),
             ),
           ),
-          if (tvState.pipEnabled)
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(
-                Icons.picture_in_picture_alt_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
-              tooltip: 'Picture-in-Picture',
-              onPressed: () => tvState.enterSystemPip(context: context),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(
+              Icons.picture_in_picture_alt_rounded,
+              color: Colors.white,
+              size: 20,
             ),
+            tooltip: 'In-App Picture-in-Picture',
+            onPressed: () {
+              if (widget.onEnterPip != null) {
+                widget.onEnterPip!();
+              } else {
+                tvState.enterInAppPip();
+              }
+            },
+          ),
           if (widget.isFullscreen)
             IconButton(
               visualDensity: VisualDensity.compact,

@@ -59,10 +59,10 @@ class SettingsScreen extends StatelessWidget {
         backgroundColor: TvTheme.surface,
         elevation: 0,
         scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        // leading: IconButton(
+        //   icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+        //   onPressed: () => Navigator.of(context).pop(),
+        // ),
         title: const Text(
           'Settings',
           style: TextStyle(
@@ -91,10 +91,7 @@ class SettingsScreen extends StatelessWidget {
                   subtitle:
                       tvState.selectedPlaylist?.name ?? 'Manage M3U & Xtream',
                   onTap: () {
-                    showDialog(
-                      context: context,
-                      builder: (_) => const PlaylistManagerDialog(),
-                    );
+                    PlaylistManagerDialog.show(context);
                   },
                 ),
                 _divider(),
@@ -176,10 +173,14 @@ class SettingsScreen extends StatelessWidget {
                     icon: Icons.memory_rounded,
                     iconColor: TvTheme.primaryAccent,
                     title: 'Player Engine',
-                    subtitle:
-                        tvState.mobilePlayerEngine == MobilePlayerEngine.libmpv
-                        ? 'libmpv (Quality, Audio Tracks & Subtitles)'
-                        : 'ExoPlayer (Widevine DRM Compatibility)',
+                    subtitle: switch (tvState.mobilePlayerEngine) {
+                      MobilePlayerEngine.auto =>
+                        'Auto (ExoPlayer for DRM/DASH, libmpv for HLS/VOD)',
+                      MobilePlayerEngine.libmpv =>
+                        'libmpv (Quality, Audio Tracks & Subtitles)',
+                      MobilePlayerEngine.exoPlayer =>
+                        'ExoPlayer (Widevine DRM Compatibility)',
+                    },
                     onTap: () => _pickPlayerEngine(context, tvState),
                   ),
                   _divider(),
@@ -246,8 +247,9 @@ class SettingsScreen extends StatelessWidget {
                 _buildSwitchTile(
                   icon: Icons.picture_in_picture_rounded,
                   iconColor: TvTheme.primaryAccent,
-                  title: 'Picture-in-Picture (PiP)',
-                  subtitle: 'Allow floating mini-player window',
+                  title: 'Background PiP (Over Other Apps)',
+                  subtitle:
+                      'Float video over other apps when leaving TiViPlayer',
                   value: tvState.pipEnabled,
                   onChanged: tvState.setPipEnabled,
                 ),
@@ -636,13 +638,18 @@ class SettingsScreen extends StatelessWidget {
       currentValue: tvState.mobilePlayerEngine,
       options: const [
         (
+          MobilePlayerEngine.auto,
+          'Auto (Recommended)',
+          'ExoPlayer for DRM/DASH (.mpd), libmpv for HLS/TS/VOD',
+        ),
+        (
           MobilePlayerEngine.libmpv,
-          'libmpv (Recommended)',
+          'libmpv (Force)',
           'Full support for Video Quality, Audio Tracks, Subtitles & Buffer',
         ),
         (
           MobilePlayerEngine.exoPlayer,
-          'ExoPlayer (Media3)',
+          'ExoPlayer (Force)',
           'Best for Widevine DRM streams & hardware compatibility',
         ),
       ],

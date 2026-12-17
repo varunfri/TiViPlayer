@@ -11,7 +11,7 @@
       "name": "TiviPlayer (Android Device / Emulator)",
       "request": "launch",
       "type": "dart",
-      "deviceId": "android"
+      "flutterMode": "debug"
     },
     {
       "name": "TiviPlayer (Profile Mode)",

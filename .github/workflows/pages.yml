@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'docs/**'
+      - 'release-notes.md'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -30,6 +31,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Sync release-notes.md into docs
+        run: cp release-notes.md docs/release-notes.md
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

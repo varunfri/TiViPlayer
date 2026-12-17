@@ -287,6 +287,87 @@ section {
   color: #64748b;
 }
 
+/* Release Notes */
+.release-notes-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 28px 32px;
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+.release-notes-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.release-notes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.release-notes-actions a {
+  color: var(--accent);
+}
+
+.release-notes-actions a:hover {
+  text-decoration: underline;
+}
+
+.release-notes-body h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0 0 14px;
+  color: var(--text);
+}
+
+.release-notes-body h3 {
+  font-size: 1.02rem;
+  font-weight: 700;
+  margin: 20px 0 10px;
+  color: var(--primary);
+}
+
+.release-notes-body ul {
+  list-style: disc;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+.release-notes-body li strong {
+  color: var(--text);
+}
+
+.release-notes-body code {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.84em;
+  color: var(--accent);
+}
+
+.release-notes-body p {
+  color: var(--muted);
+  font-size: 0.94rem;
+  margin-bottom: 10px;
+}
+
 footer {
   border-top: 1px solid var(--border);
   padding: 28px 0;

@@ -99,7 +99,19 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     if (!AppPlatform.isAndroid) return false;
     final tvState = context.read<TvStateProvider>();
     if (tvState.mobilePlayerEngine == MobilePlayerEngine.exoPlayer) return true;
-    if (widget.channel?.drmType?.toLowerCase() == 'widevine') return true;
+    if (tvState.mobilePlayerEngine == MobilePlayerEngine.libmpv) return false;
+    // Smart Auto-Routing: route DRM (Widevine/ClearKey) & DASH/ISM to ExoPlayer
+    final ch = widget.channel;
+    if (ch == null) return false;
+    if (ch.hasDrm) return true;
+    final url = ch.streamUrl.toLowerCase();
+    final path = (Uri.tryParse(url)?.path ?? url).toLowerCase();
+    if (path.endsWith('.mpd') ||
+        path.contains('/dash') ||
+        path.contains('/mpd/') ||
+        path.endsWith('.ism')) {
+      return true;
+    }
     return false;
   }
 
@@ -440,6 +452,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     } catch (_) {}
     if (!mounted) return;
     if (_useAndroidExoPlayer) {
+      if (_player != null) {
+        try {
+          await _player!.stop();
+        } catch (_) {}
+      }
       tvState.registerPlaybackRateCallback((rate) {
         _androidController?.setPlaybackSpeed(rate);
       });

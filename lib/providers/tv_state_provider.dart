@@ -23,7 +23,7 @@ import '../services/device_volume_service.dart';
 
 enum TvViewMode { quickOverlay, epgGrid, bottomScrollList }
 
-enum MobilePlayerEngine { libmpv, exoPlayer }
+enum MobilePlayerEngine { auto, libmpv, exoPlayer }
 
 enum ChannelSortMode { defaultOrder, nameAsc, nameDesc, numberAsc }
 
@@ -75,7 +75,7 @@ class TvStateProvider extends ChangeNotifier {
   Player? _activePlayer;
   int _bufferSizeBytes = 32 * 1024 * 1024;
   double _playbackRate = 1.0;
-  MobilePlayerEngine _mobilePlayerEngine = MobilePlayerEngine.libmpv;
+  MobilePlayerEngine _mobilePlayerEngine = MobilePlayerEngine.auto;
   bool _hardwareDecoding = true;
   bool _mobileGesturesEnabled = true;
   int _osdTimeoutSeconds = 4;
@@ -393,14 +393,22 @@ class TvStateProvider extends ChangeNotifier {
     }
   }
 
+  void enterInAppPip() {
+    if (_activePlayingChannel == null && _channels.isNotEmpty) {
+      playChannel(_selectedChannel ?? _channels.first);
+    }
+    _isPipMode = true;
+    _isEpgOverlayVisible = true;
+    _updateNativePipAutoEnter();
+    notifyListeners();
+  }
+
   void togglePipMode() {
-    if (!_pipEnabled) return;
     _isPipMode = !_isPipMode;
     notifyListeners();
   }
 
   void setPipMode(bool val) {
-    if (!_pipEnabled && val) return;
     _isPipMode = val;
     notifyListeners();
   }
@@ -944,7 +952,7 @@ class TvStateProvider extends ChangeNotifier {
       if (_persistedSettings.containsKey('mobile_player_engine')) {
         _mobilePlayerEngine = MobilePlayerEngine.values.firstWhere(
           (e) => e.name == _persistedSettings['mobile_player_engine'],
-          orElse: () => MobilePlayerEngine.libmpv,
+          orElse: () => MobilePlayerEngine.auto,
         );
       }
       if (_persistedSettings.containsKey('hardware_decoding')) {
