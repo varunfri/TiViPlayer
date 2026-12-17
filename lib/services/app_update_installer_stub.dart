@@ -1,3 +1,5 @@
+Future<bool> isUpdateDownloaded(String fileName) async => false;
+
 Future<String> downloadAndInstallUpdate({
   required String url,
   required String fileName,

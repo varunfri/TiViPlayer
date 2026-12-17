@@ -12,4 +12,4 @@
 - **VOD Timestamp Resume**: Automatically saves and resumes VOD playback from your last watched timestamp.
 - **Parental Control**: Lock playlists with device biometrics (`local_auth`) or a 4-digit PIN.
 - **YouTube-Style PiP & Borderless Desktop PiP**: In-app floating mini-player + optional Background PiP (over other apps) in Settings, and automatic title-bar hiding in Desktop PiP mode.
-- **In-App Updates & Beta Channel**: Download and install APK/DMG releases directly inside the app, with an **Enable Beta Updates** toggle in Settings.
+- **In-App Updates & Beta Channel**: Download and install APK/DMG releases directly inside the app with formatted Markdown release notes, cached installer reuse on install retry/permission prompt, and an **Enable Beta Updates** toggle in Settings.

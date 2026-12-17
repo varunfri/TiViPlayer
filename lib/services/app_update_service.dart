@@ -191,10 +191,62 @@ class _InAppUpdateDialog extends StatefulWidget {
 
 class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
   bool _isDownloading = false;
+  bool _alreadyDownloaded = false;
   int _received = 0;
   int _total = 0;
   String? _statusMessage;
   String? _error;
+
+  String get _fileName =>
+      widget.info.assetName ??
+      (AppPlatform.isAndroid
+          ? 'TiviPlayer-${widget.info.tagName}.apk'
+          : 'TiviPlayer-${widget.info.tagName}.dmg');
+
+  @override
+  void initState() {
+    super.initState();
+    _checkCachedInstaller();
+  }
+
+  Future<void> _checkCachedInstaller() async {
+    if (AppPlatform.isWeb || widget.info.downloadUrl == null) return;
+    try {
+      final cached = await installer.isUpdateDownloaded(_fileName);
+      if (mounted && cached) {
+        setState(() {
+          _alreadyDownloaded = true;
+          _statusMessage =
+              'Update package already downloaded. Ready to install.';
+        });
+      }
+    } catch (_) {}
+  }
+
+  String get _fileName =>
+      widget.info.assetName ??
+      (AppPlatform.isAndroid
+          ? 'TiviPlayer-${widget.info.tagName}.apk'
+          : 'TiviPlayer-${widget.info.tagName}.dmg');
+
+  @override
+  void initState() {
+    super.initState();
+    _checkCachedInstaller();
+  }
+
+  Future<void> _checkCachedInstaller() async {
+    if (AppPlatform.isWeb || widget.info.downloadUrl == null) return;
+    try {
+      final cached = await installer.isUpdateDownloaded(_fileName);
+      if (mounted && cached) {
+        setState(() {
+          _alreadyDownloaded = true;
+          _statusMessage = 'Update package already downloaded. Ready to install.';
+        });
+      }
+    } catch (_) {}
+  }
 
   String _formatMb(int bytes) =>
       '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
@@ -207,23 +259,31 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
       return;
     }
 
+    final isCached = await installer
+        .isUpdateDownloaded(_fileName)
+        .catchError((_) => false);
+
+    if (!mounted) return;
+    final isCached = await installer.isUpdateDownloaded(_fileName).catchError(
+      (_) => false,
+    );
+
+    if (!mounted) return;
     setState(() {
       _isDownloading = true;
+      _alreadyDownloaded = isCached;
       _received = 0;
       _total = 0;
       _error = null;
-      _statusMessage = 'Downloading ${info.tagName}...';
+      _statusMessage = isCached
+          ? 'Using downloaded ${info.tagName} installer...'
+          : 'Downloading ${info.tagName}...';
     });
 
     try {
-      final fileName =
-          info.assetName ??
-          (AppPlatform.isAndroid
-              ? 'TiviPlayer-${info.tagName}.apk'
-              : 'TiviPlayer-${info.tagName}.dmg');
       final result = await installer.downloadAndInstallUpdate(
         url: info.downloadUrl!,
-        fileName: fileName,
+        fileName: _fileName,
         onProgress: (received, total) {
           if (mounted) {
             setState(() {
@@ -235,19 +295,29 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
       );
 
       if (!mounted) return;
+      final downloadedNow = await installer
+          .isUpdateDownloaded(_fileName)
+          .catchError((_) => false);
+      if (!mounted) return;
+
       if (result == 'PERMISSION_REQUIRED') {
         setState(() {
           _isDownloading = false;
+          _alreadyDownloaded = downloadedNow;
           _statusMessage =
-              'Please allow "Install unknown apps" for TiviPlayer, then tap Update Now again.';
+              'Please allow "Install unknown apps" for TiviPlayer, then tap Install Now.';
         });
       } else {
         Navigator.of(context).pop();
       }
     } catch (e) {
+      final downloadedNow = await installer
+          .isUpdateDownloaded(_fileName)
+          .catchError((_) => false);
       if (mounted) {
         setState(() {
           _isDownloading = false;
+          _alreadyDownloaded = downloadedNow;
           _error = 'Update failed: $e';
         });
       }
@@ -351,16 +421,9 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
               )
             else
               ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 200),
+                constraints: const BoxConstraints(maxHeight: 260),
                 child: SingleChildScrollView(
-                  child: Text(
-                    info.releaseNotes,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: TvTheme.textBright,
-                      height: 1.4,
-                    ),
-                  ),
+                  child: _MarkdownReleaseNotes(markdown: info.releaseNotes),
                 ),
               ),
           ],
@@ -379,12 +442,194 @@ class _InAppUpdateDialogState extends State<_InAppUpdateDialog> {
               foregroundColor: Colors.white,
             ),
             onPressed: _startUpdate,
-            icon: const Icon(Icons.download_rounded, size: 18),
+            icon: Icon(
+              _alreadyDownloaded
+                  ? Icons.install_mobile_rounded
+                  : Icons.download_rounded,
+              size: 18,
+            ),
             label: Text(
-              info.downloadUrl != null ? 'Update Now' : 'View Release',
+              info.downloadUrl == null
+                  ? 'View Release'
+                  : (_alreadyDownloaded ? 'Install Now' : 'Update Now'),
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Lightweight Markdown renderer for GitHub release notes inside the update dialog.
+class _MarkdownReleaseNotes extends StatelessWidget {
+  final String markdown;
+
+  const _MarkdownReleaseNotes({required this.markdown});
+
+  static final RegExp _inlinePattern = RegExp(
+    r'(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))',
+  );
+
+  List<InlineSpan> _parseInline(String text, TextStyle baseStyle) {
+    final spans = <InlineSpan>[];
+    int lastEnd = 0;
+
+    for (final match in _inlinePattern.allMatches(text)) {
+      if (match.start > lastEnd) {
+        spans.add(
+          TextSpan(
+            text: text.substring(lastEnd, match.start),
+            style: baseStyle,
+          ),
+        );
+      }
+      final token = match.group(0)!;
+      if (token.startsWith('**') && token.endsWith('**')) {
+        spans.add(
+          TextSpan(
+            text: token.substring(2, token.length - 2),
+            style: baseStyle.copyWith(
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
+        );
+      } else if (token.startsWith('`') && token.endsWith('`')) {
+        spans.add(
+          TextSpan(
+            text: token.substring(1, token.length - 1),
+            style: baseStyle.copyWith(
+              fontFamily: 'monospace',
+              fontSize: (baseStyle.fontSize ?? 13) - 1,
+              color: TvTheme.primaryAccent,
+              backgroundColor: Colors.white.withValues(alpha: 0.08),
+            ),
+          ),
+        );
+      } else if (token.startsWith('[')) {
+        final closeBracket = token.indexOf('](');
+        final label = closeBracket > 1
+            ? token.substring(1, closeBracket)
+            : token;
+        spans.add(
+          TextSpan(
+            text: label,
+            style: baseStyle.copyWith(
+              color: TvTheme.primaryAccent,
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        );
+      }
+      lastEnd = match.end;
+    }
+
+    if (lastEnd < text.length) {
+      spans.add(TextSpan(text: text.substring(lastEnd), style: baseStyle));
+    }
+    return spans;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = markdown.split(RegExp(r'\r?\n'));
+    final widgets = <Widget>[];
+    const bodyStyle = TextStyle(
+      fontSize: 12.5,
+      color: TvTheme.textBright,
+      height: 1.45,
+    );
+
+    for (final raw in lines) {
+      final line = raw.trim();
+      if (line.isEmpty) {
+        widgets.add(const SizedBox(height: 6));
+        continue;
+      }
+
+      if (line == '---' || line == '***') {
+        widgets.add(
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 6),
+            child: Divider(color: TvTheme.borderSubtle, height: 1),
+          ),
+        );
+        continue;
+      }
+
+      if (line.startsWith('### ')) {
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 4),
+            child: Text.rich(
+              TextSpan(
+                children: _parseInline(
+                  line.substring(4),
+                  const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                    color: TvTheme.primaryAccent,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      } else if (line.startsWith('## ') || line.startsWith('# ')) {
+        final content = line.startsWith('## ')
+            ? line.substring(3)
+            : line.substring(2);
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 4),
+            child: Text.rich(
+              TextSpan(
+                children: _parseInline(
+                  content,
+                  const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      } else if (line.startsWith('- ') || line.startsWith('* ')) {
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 5),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 6, right: 8),
+                  child: Icon(Icons.circle, size: 5, color: TvTheme.primary),
+                ),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: _parseInline(line.substring(2), bodyStyle),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      } else {
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text.rich(TextSpan(children: _parseInline(line, bodyStyle))),
+          ),
+        );
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: widgets,
     );
   }
 }
