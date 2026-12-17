@@ -7,6 +7,7 @@ import '../../models/recording_item.dart';
 import '../../providers/tv_state_provider.dart';
 import '../../ui/theme.dart';
 import '../widgets/tv_toast.dart';
+import '../widgets/cached_logo_image.dart';
 
 class RecordingsScreen extends StatefulWidget {
   final bool isEmbedded;
@@ -420,10 +421,10 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       ),
       clipBehavior: Clip.antiAlias,
       child: item.channelLogo != null
-          ? Image.network(
-              item.channelLogo!,
+          ? CachedLogoImage(
+              url: item.channelLogo!,
               fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Icon(
+              fallback: const Icon(
                 Icons.live_tv_rounded,
                 color: TvTheme.primaryAccent,
                 size: 24,

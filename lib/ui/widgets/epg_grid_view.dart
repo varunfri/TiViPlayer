@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../models/channel.dart';
 import '../../providers/tv_state_provider.dart';
 import '../../ui/theme.dart';
+import 'cached_logo_image.dart';
 
 class EpgGridView extends StatefulWidget {
   final TvStateProvider tvState;
@@ -313,10 +314,10 @@ class _EpgGridViewState extends State<EpgGridView> {
                               ),
                               clipBehavior: Clip.antiAlias,
                               child: channel.logoUrl != null
-                                  ? Image.network(
-                                      channel.logoUrl!,
+                                  ? CachedLogoImage(
+                                      url: channel.logoUrl!,
                                       fit: BoxFit.contain,
-                                      errorBuilder: (_, _, _) => const Icon(
+                                      fallback: const Icon(
                                         Icons.live_tv_rounded,
                                         size: 16,
                                         color: TvTheme.primaryAccent,

@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 import '../../providers/tv_state_provider.dart';
 import '../../ui/theme.dart';
+import '../widgets/cached_logo_image.dart';
 
 class StreamSettingsDialog extends StatefulWidget {
   final int initialTabIndex;
@@ -112,10 +113,10 @@ class _StreamSettingsDialogState extends State<StreamSettingsDialog> {
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: tvState.activePlayingChannel?.logoUrl != null
-                            ? Image.network(
-                                tvState.activePlayingChannel!.logoUrl!,
+                            ? CachedLogoImage(
+                                url: tvState.activePlayingChannel!.logoUrl!,
                                 fit: BoxFit.contain,
-                                errorBuilder: (_, _, _) => const Icon(
+                                fallback: const Icon(
                                   Icons.live_tv_rounded,
                                   color: TvTheme.primaryAccent,
                                   size: 20,

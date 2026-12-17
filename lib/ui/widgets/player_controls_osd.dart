@@ -7,6 +7,7 @@ import '../../providers/tv_state_provider.dart';
 import '../../ui/theme.dart';
 import '../screens/stream_settings_dialog.dart';
 import 'tv_toast.dart';
+import 'cached_logo_image.dart';
 
 class PlayerControlsOsd extends StatefulWidget {
   final Channel? channel;
@@ -343,10 +344,10 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: channel.logoUrl != null
-                        ? Image.network(
-                            channel.logoUrl!,
+                        ? CachedLogoImage(
+                            url: channel.logoUrl!,
                             fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => const Icon(
+                            fallback: const Icon(
                               Icons.live_tv_rounded,
                               color: TvTheme.primaryAccent,
                               size: 22,
@@ -679,10 +680,10 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: channel.logoUrl != null
-                    ? Image.network(
-                        channel.logoUrl!,
+                    ? CachedLogoImage(
+                        url: channel.logoUrl!,
                         fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => const Icon(
+                        fallback: const Icon(
                           Icons.live_tv_rounded,
                           color: TvTheme.primaryAccent,
                           size: 28,

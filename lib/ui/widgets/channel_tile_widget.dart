@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../models/channel.dart';
 import '../../models/epg_program.dart';
 import '../../ui/theme.dart';
+import 'cached_logo_image.dart';
 
 class ChannelTileWidget extends StatefulWidget {
   final Channel channel;
@@ -89,10 +90,10 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: widget.channel.logoUrl != null
-                    ? Image.network(
-                        widget.channel.logoUrl!,
+                    ? CachedLogoImage(
+                        url: widget.channel.logoUrl!,
                         fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => const Icon(
+                        fallback: const Icon(
                           Icons.live_tv_rounded,
                           color: TvTheme.primaryAccent,
                           size: 24,

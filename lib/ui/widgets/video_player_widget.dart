@@ -18,6 +18,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/external_player_service.dart';
 import '../../ui/theme.dart';
 import 'tv_toast.dart';
+import 'cached_logo_image.dart';
 import 'shaka_player/shaka_player_view.dart';
 import '../../services/hls_manifest_prober.dart';
 
@@ -1819,10 +1820,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                 opacity: 0.10,
                 child: ImageFiltered(
                   imageFilter: ImageFilter.blur(sigmaX: 65, sigmaY: 65),
-                  child: Image.network(
-                    channel!.logoUrl!,
+                  child: CachedLogoImage(
+                    url: channel!.logoUrl!,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    fallback: const SizedBox.shrink(),
                   ),
                 ),
               ),
@@ -2003,10 +2004,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                                   ),
                                 ),
                                 clipBehavior: Clip.antiAlias,
-                                child: Image.network(
-                                  channel.logoUrl!,
+                                child: CachedLogoImage(
+                                  url: channel.logoUrl!,
                                   fit: BoxFit.contain,
-                                  errorBuilder: (_, _, _) => const Icon(
+                                  fallback: const Icon(
                                     Icons.live_tv_rounded,
                                     size: 20,
                                     color: TvTheme.primaryAccent,

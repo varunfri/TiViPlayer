@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/channel.dart';
 import '../../providers/tv_state_provider.dart';
 import '../theme.dart';
+import 'cached_logo_image.dart';
 
 class BottomChannelScrollListWidget extends StatefulWidget {
   final TvStateProvider tvState;
@@ -371,10 +372,10 @@ class _BottomChannelScrollListWidgetState
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: channel.logoUrl != null
-                        ? Image.network(
-                            channel.logoUrl!,
+                        ? CachedLogoImage(
+                            url: channel.logoUrl!,
                             fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => const Icon(
+                            fallback: const Icon(
                               Icons.live_tv_rounded,
                               size: 16,
                               color: Colors.white,

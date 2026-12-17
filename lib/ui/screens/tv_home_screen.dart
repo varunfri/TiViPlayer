@@ -23,6 +23,7 @@ import 'settings_screen.dart';
 import 'stream_settings_dialog.dart';
 import '../widgets/desktop_pip_view.dart';
 import '../widgets/vlc_mobile_player_overlay.dart';
+import '../widgets/cached_logo_image.dart';
 
 class TvHomeScreen extends StatefulWidget {
   const TvHomeScreen({super.key});
@@ -3037,10 +3038,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                   clipBehavior: Clip.antiAlias,
                   padding: const EdgeInsets.all(6),
                   child: channel.logoUrl != null
-                      ? Image.network(
-                          channel.logoUrl!,
+                      ? CachedLogoImage(
+                          url: channel.logoUrl!,
                           fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => const Icon(
+                          fallback: const Icon(
                             Icons.live_tv_rounded,
                             color: TvTheme.primaryAccent,
                             size: 26,
