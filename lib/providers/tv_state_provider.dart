@@ -52,6 +52,7 @@ class TvStateProvider extends ChangeNotifier {
   EpgProgram? _currentProgram;
   List<EpgProgram> _upcomingPrograms = [];
   Map<String, EpgProgram> _liveProgramsMap = {};
+  final Map<String, List<EpgProgram>> _channelEpgCache = {};
   Timer? _epgRefreshTimer;
   Timer? _epgAutoSyncTimer;
   bool _isEpgSyncing = false;
@@ -217,6 +218,39 @@ class TvStateProvider extends ChangeNotifier {
       return _liveProgramsMap[name];
     }
     return null;
+  }
+
+  /// Fetches and caches upcoming EPG programs for a specific [channel].
+  Future<List<EpgProgram>> getUpcomingProgramsForChannel(
+    Channel channel, {
+    int limit = 8,
+  }) async {
+    final primaryKey =
+        (channel.tvgId != null && channel.tvgId!.trim().isNotEmpty)
+        ? channel.tvgId!.trim()
+        : channel.name.trim();
+    if (primaryKey.isEmpty) return const [];
+
+    final cacheKey =
+        '${primaryKey.toLowerCase()}|${channel.name.trim().toLowerCase()}|$limit';
+    final cached = _channelEpgCache[cacheKey];
+    if (cached != null) return cached;
+
+    try {
+      var programs = await _db.getUpcomingPrograms(primaryKey, limit: limit);
+      if (programs.isEmpty &&
+          channel.name.trim().isNotEmpty &&
+          channel.name.trim() != primaryKey) {
+        programs = await _db.getUpcomingPrograms(
+          channel.name.trim(),
+          limit: limit,
+        );
+      }
+      _channelEpgCache[cacheKey] = programs;
+      return programs;
+    } catch (_) {
+      return const [];
+    }
   }
 
   bool get isEpgSyncing => _isEpgSyncing;
@@ -1732,6 +1766,7 @@ class TvStateProvider extends ChangeNotifier {
 
   Future<void> _loadLivePrograms() async {
     try {
+      _channelEpgCache.clear();
       final live = await _db.getLivePrograms();
       _liveProgramsMap = live;
       notifyListeners();

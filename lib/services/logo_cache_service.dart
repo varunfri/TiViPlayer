@@ -19,11 +19,11 @@ class LogoCacheService {
   static Uint8List? getCachedMemoryBytes(String url) => _memoryCache[url];
 
   static String _cacheKey(String url) {
-    // Stable FNV-1a 64-bit hash + length for collision-resistant filenames.
-    int hash = 0xcbf29ce484222325;
+    // 32-bit FNV-1a hash + length (safe across both native VM and dart2js/Web).
+    int hash = 0x811c9dc5;
     for (final byte in utf8.encode(url)) {
       hash ^= byte;
-      hash = (hash * 0x100000001b3) & 0x7fffffffffffffff;
+      hash = (hash * 0x01000193) & 0xffffffff;
     }
     return '${hash.toRadixString(16)}_${url.length}';
   }

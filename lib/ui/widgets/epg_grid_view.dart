@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/channel.dart';
+import '../../models/epg_program.dart';
 import '../../providers/tv_state_provider.dart';
 import '../../ui/theme.dart';
 import 'cached_logo_image.dart';
@@ -21,6 +22,27 @@ class _EpgGridViewState extends State<EpgGridView> {
   late DateTime _timelineStart;
   final int _totalHours = 12;
   final double _hourWidth = 320.0;
+  final Map<String, List<EpgProgram>> _channelPrograms = {};
+  final Set<String> _loadingKeys = {};
+
+  String _channelCacheKey(Channel channel) =>
+      '${channel.id ?? ''}|${channel.tvgId ?? ''}|${channel.name}';
+
+  void _ensureChannelProgramsLoaded(Channel channel) {
+    final key = _channelCacheKey(channel);
+    if (_channelPrograms.containsKey(key) || _loadingKeys.contains(key)) return;
+    _loadingKeys.add(key);
+    widget.tvState.getUpcomingProgramsForChannel(channel, limit: 8).then((
+      programs,
+    ) {
+      _loadingKeys.remove(key);
+      if (mounted) {
+        setState(() {
+          _channelPrograms[key] = programs;
+        });
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -370,8 +392,19 @@ class _EpgGridViewState extends State<EpgGridView> {
   }
 
   Widget _buildProgramBlocks(Channel channel) {
-    // Generate or render timeline program blocks for this channel
-    final programs = widget.tvState.upcomingPrograms;
+    _ensureChannelProgramsLoaded(channel);
+    final key = _channelCacheKey(channel);
+    final programs = _channelPrograms[key] ?? const <EpgProgram>[];
+    final liveProgram = widget.tvState.getLiveProgramForChannel(channel);
+    final allPrograms = <EpgProgram>[
+      ?liveProgram,
+      ...programs.where(
+        (p) =>
+            liveProgram == null ||
+            p.startTime != liveProgram.startTime ||
+            p.title != liveProgram.title,
+      ),
+    ];
 
     return Row(
       children: List.generate(8, (i) {
@@ -382,9 +415,22 @@ class _EpgGridViewState extends State<EpgGridView> {
             DateTime.now().isAfter(blockStart) &&
             DateTime.now().isBefore(blockEnd);
 
-        final title = (i < programs.length)
-            ? programs[i].title
+        EpgProgram? matched;
+        for (final p in allPrograms) {
+          if (p.startTime.isBefore(blockEnd) && p.endTime.isAfter(blockStart)) {
+            matched = p;
+            break;
+          }
+        }
+        if (matched == null && isNow && liveProgram != null) {
+          matched = liveProgram;
+        }
+
+        final title = matched != null
+            ? matched.title
             : '${channel.name} Feature Presentation';
+        final displayStart = matched?.startTime ?? blockStart;
+        final displayEnd = matched?.endTime ?? blockEnd;
 
         return InkWell(
           onTap: () {
@@ -441,7 +487,7 @@ class _EpgGridViewState extends State<EpgGridView> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${DateFormat('hh:mm a').format(blockStart)} - ${DateFormat('hh:mm a').format(blockEnd)}',
+                  '${DateFormat('hh:mm a').format(displayStart)} - ${DateFormat('hh:mm a').format(displayEnd)}',
                   style: const TextStyle(
                     fontSize: 10,
                     color: TvTheme.textMuted,
