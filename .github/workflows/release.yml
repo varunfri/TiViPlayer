@@ -119,7 +119,7 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk release-artifacts/TiviPlayer-${TAG_NAME}-android.apk
 
       - name: Upload Android Artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: android-release-apk
           path: release-artifacts/TiviPlayer-*-android.apk
@@ -130,7 +130,7 @@ jobs:
   # ============================================================================
   build-macos:
     name: Build macOS DMG
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Checkout Code
         uses: actions/checkout@v6
@@ -181,7 +181,7 @@ jobs:
           ls -lh "$DMG_PATH"
 
       - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: macos-release-dmg
           path: release-artifacts/TiviPlayer-*-macos.dmg
@@ -219,7 +219,7 @@ jobs:
           cd ../..
 
       - name: Upload Web Artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: web-release-zip
           path: release-artifacts/TiviPlayer-*-web.zip
@@ -231,13 +231,14 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [build-android, build-macos, build-web]
+    if: ${{ !cancelled() && (needs.build-android.result == 'success' || needs.build-macos.result == 'success' || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v6
 
       - name: Download All Artifacts
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8
         with:
           path: all-artifacts
           merge-multiple: true
@@ -248,7 +249,7 @@ jobs:
           ls -lh all-artifacts/
 
       - name: Create or Update GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event.release.tag_name || github.ref_name }}
           files: all-artifacts/*
