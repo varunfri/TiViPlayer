@@ -8,6 +8,7 @@ import '../../ui/theme.dart';
 import '../screens/stream_settings_dialog.dart';
 import 'tv_toast.dart';
 import 'cached_logo_image.dart';
+import 'tv_focusable.dart';
 
 class PlayerControlsOsd extends StatefulWidget {
   final Channel? channel;
@@ -153,8 +154,10 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                     onPressed: () =>
                         tvState.seekRelative(const Duration(seconds: 10)),
                   ),
-                  InkWell(
+                  TvFocusable(
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
                     borderRadius: BorderRadius.circular(6),
+                    focusBackgroundColor: TvTheme.surfaceFocus,
                     onTap: () {
                       final speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
                       final currentIdx = speeds.indexOf(tvState.playbackRate);
@@ -168,7 +171,6 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                         horizontal: 7,
                         vertical: 3,
                       ),
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(6),
@@ -263,8 +265,9 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                 const SizedBox(width: 8),
 
                 // Total or remaining duration
-                InkWell(
+                TvFocusable(
                   borderRadius: BorderRadius.circular(4),
+                  focusBackgroundColor: TvTheme.surfaceFocus,
                   onTap: () {
                     setState(() {
                       _showRemaining = !_showRemaining;
@@ -408,8 +411,9 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                               ),
                             ),
                             const SizedBox(width: 4),
-                            InkWell(
+                            TvFocusable(
                               borderRadius: BorderRadius.circular(4),
+                              focusBackgroundColor: TvTheme.surfaceFocus,
                               onTap: () {
                                 showDialog(
                                   context: context,
@@ -875,8 +879,10 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
               ),
               const SizedBox(width: 4),
               // Video Quality Selector Button
-              InkWell(
+              TvFocusable(
+                margin: const EdgeInsets.symmetric(horizontal: 4),
                 borderRadius: BorderRadius.circular(8),
+                focusBackgroundColor: TvTheme.surfaceFocus,
                 onTap: () {
                   showDialog(
                     context: context,
@@ -889,7 +895,6 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                     horizontal: 10,
                     vertical: 6,
                   ),
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
@@ -963,6 +968,7 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
               ),
               const SizedBox(width: 8),
               ElevatedButton(
+                autofocus: true,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: TvTheme.primary,
                   foregroundColor: Colors.white,

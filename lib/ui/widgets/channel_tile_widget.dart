@@ -15,6 +15,7 @@ class ChannelTileWidget extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onToggleFavorite;
   final VoidCallback? onInfoTap;
+  final ValueChanged<bool>? onFocusChange;
 
   const ChannelTileWidget({
     super.key,
@@ -26,6 +27,7 @@ class ChannelTileWidget extends StatefulWidget {
     required this.onTap,
     required this.onToggleFavorite,
     this.onInfoTap,
+    this.onFocusChange,
   });
 
   @override
@@ -44,12 +46,26 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
       autofocus: widget.autofocus,
       onFocusChange: (focused) {
         setState(() => _isFocused = focused);
+        if (focused) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            Scrollable.ensureVisible(
+              context,
+              alignment: 0.35,
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+            );
+          });
+        }
+        widget.onFocusChange?.call(focused);
       },
-      onKeyEvent: (_, event) {
+      onKeyEvent: (node, event) {
+        if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
         if (event is KeyDownEvent &&
             (event.logicalKey == LogicalKeyboardKey.select ||
                 event.logicalKey == LogicalKeyboardKey.enter ||
-                event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+                event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                event.logicalKey == LogicalKeyboardKey.gameButtonA)) {
           widget.onTap();
           return KeyEventResult.handled;
         }

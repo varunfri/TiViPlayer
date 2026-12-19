@@ -452,6 +452,7 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   void Function(double rate)? _playbackRateCallback;
+  void Function(double volume, bool isMuted)? _volumeCallback;
 
   void registerPlayer(Player? player) {
     _activePlayer = player;
@@ -459,6 +460,10 @@ class TvStateProvider extends ChangeNotifier {
 
   void registerPlaybackRateCallback(void Function(double rate)? cb) {
     _playbackRateCallback = cb;
+  }
+
+  void registerVolumeCallback(void Function(double volume, bool isMuted)? cb) {
+    _volumeCallback = cb;
   }
 
   void registerSeekCallback(Future<void> Function(Duration target)? cb) {
@@ -2022,6 +2027,11 @@ class TvStateProvider extends ChangeNotifier {
 
   void toggleMute() {
     _isMuted = !_isMuted;
+    final double targetMpvVolume = _isMuted
+        ? 0.0
+        : (AppPlatform.isMobile ? 100.0 : (_volume * 100.0));
+    _activePlayer?.setVolume(targetMpvVolume);
+    _volumeCallback?.call(_volume, _isMuted);
     _persistedSettings['is_muted'] = _isMuted ? '1' : '0';
     _db.saveSetting('is_muted', _isMuted ? '1' : '0').ignore();
     notifyListeners();
@@ -2036,6 +2046,7 @@ class TvStateProvider extends ChangeNotifier {
     } else {
       _activePlayer?.setVolume(_isMuted ? 0.0 : (_volume * 100.0));
     }
+    _volumeCallback?.call(_volume, _isMuted);
     _persistedSettings['volume'] = _volume.toString();
     _persistedSettings['is_muted'] = _isMuted ? '1' : '0';
     _db.saveSettings({

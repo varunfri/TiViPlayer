@@ -187,6 +187,9 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
                   );
                 } else {
                   _deviceVolume = (_deviceVolume + delta).clamp(0.0, 1.0);
+                  if (_deviceVolume > 0.01 && tvState.isMuted) {
+                    tvState.toggleMute();
+                  }
                   DeviceVolumeService.setVolume(_deviceVolume);
                   _showGestureHud(
                     _deviceVolume <= 0.01

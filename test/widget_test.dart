@@ -8,6 +8,7 @@ import 'package:tv_player_app/providers/tv_state_provider.dart';
 import 'package:tv_player_app/services/database_service.dart';
 import 'package:tv_player_app/ui/screens/stream_settings_dialog.dart';
 import 'package:tv_player_app/ui/screens/tv_home_screen.dart';
+import 'package:tv_player_app/ui/widgets/tv_focusable.dart';
 import 'package:tv_player_app/ui/widgets/video_player_widget.dart';
 import 'package:tv_player_app/ui/widgets/player_controls_osd.dart';
 import 'package:tv_player_app/services/playlist_parser.dart';
@@ -640,6 +641,117 @@ live1051.ts
       );
       expect(mkvProbe.isVod, isTrue);
       expect(mkvProbe.isLive, isFalse);
+    },
+  );
+
+  testWidgets(
+    'TvFocusable responds to D-Pad Select, Enter, and GameButtonA when focused',
+    (WidgetTester tester) async {
+      int tapCount = 0;
+      bool isFocused = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: TvFocusable(
+                autofocus: true,
+                onFocusChange: (focused) => isFocused = focused,
+                onTap: () => tapCount++,
+                child: const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('Focus Target'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(isFocused, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(tapCount, 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(tapCount, 2);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.gameButtonA);
+      await tester.pump();
+      expect(tapCount, 3);
+    },
+  );
+
+  testWidgets(
+    'Pressing Back or Escape in Guide / EPG UI returns to Player UI and compact top bar toggles views',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final tvState = TvStateProvider();
+      tvState.setViewMode(TvViewMode.epgGrid);
+      expect(tvState.isEpgOverlayVisible, isTrue);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [ChangeNotifierProvider.value(value: tvState)],
+          child: const MaterialApp(home: TvHomeScreen()),
+        ),
+      );
+      await tester.pump();
+
+      // Compact top-bar mode selector renders 'List' and 'EPG'
+      expect(find.text('List'), findsOneWidget);
+      expect(find.text('EPG'), findsOneWidget);
+
+      // Tapping compact 'List' switches out of EPG grid to quickOverlay
+      await tester.tap(find.text('List'));
+      await tester.pump();
+      expect(tvState.viewMode, TvViewMode.quickOverlay);
+
+      // Tapping compact Grid/List channel view toggle switches channel grid mode
+      expect(tvState.isChannelGridView, isFalse);
+      await tester.tap(find.byTooltip('Switch Channels to Grid View'));
+      await tester.pump();
+      expect(tvState.isChannelGridView, isTrue);
+
+      // Switch back to EPG Grid and press Back (GoBack) -> should return to Player UI
+      await tester.tap(find.text('EPG'));
+      await tester.pump();
+      expect(tvState.viewMode, TvViewMode.epgGrid);
+      expect(tvState.isEpgOverlayVisible, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(tvState.isEpgOverlayVisible, isFalse);
+
+      // Re-open Guide with active channel and press Escape -> should return to Player UI
+      tvState.playChannel(
+        Channel(
+          id: 77,
+          playlistId: 1,
+          groupId: 1,
+          channelNumber: 7,
+          name: 'Test Channel',
+          streamUrl: 'https://example.com/live.m3u8',
+        ),
+      );
+      tvState.toggleEpgOverlay();
+      await tester.pump();
+      expect(tvState.isEpgOverlayVisible, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(tvState.isEpgOverlayVisible, isFalse);
+
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpWidget(const SizedBox());
+      tvState.dispose();
     },
   );
 }

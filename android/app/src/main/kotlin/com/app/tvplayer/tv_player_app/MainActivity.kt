@@ -11,8 +11,12 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.util.Rational
 import android.view.WindowManager
@@ -29,6 +33,17 @@ class MainActivity : FlutterFragmentActivity() {
     private var currentNumerator: Int = 16
     private var currentDenominator: Int = 9
     private var currentIsPlaying: Boolean = true
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener {
+        // Focus changes are handled gracefully by the system / player engines.
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
 
     companion object {
         const val ACTION_PIP_PLAY_PAUSE = "com.app.tvplayer.ACTION_PIP_PLAY_PAUSE"
@@ -157,6 +172,13 @@ class MainActivity : FlutterFragmentActivity() {
                 "setKeepScreenOn" -> {
                     val keepOn = call.argument<Boolean>("keepOn") ?: false
                     updateKeepScreenOn(keepOn)
+                    result.success(true)
+                }
+                "requestAudioFocus" -> {
+                    result.success(requestMediaAudioFocus())
+                }
+                "abandonAudioFocus" -> {
+                    abandonMediaAudioFocus()
                     result.success(true)
                 }
                 else -> result.notImplemented()
@@ -402,7 +424,56 @@ class MainActivity : FlutterFragmentActivity() {
         pipChannel?.invokeMethod("onPipModeChanged", isInPictureInPictureMode)
     }
 
+    private fun requestMediaAudioFocus(): Boolean {
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        val manager = audioManager
+            ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager).also {
+                audioManager = it
+            }
+            ?: return false
+        return try {
+            val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val focusReq = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(true)
+                    .setOnAudioFocusChangeListener(audioFocusChangeListener)
+                    .build()
+                    .also { audioFocusRequest = it }
+                manager.requestAudioFocus(focusReq)
+            } else {
+                @Suppress("DEPRECATION")
+                manager.requestAudioFocus(
+                    audioFocusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+            result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    private fun abandonMediaAudioFocus() {
+        val manager = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                manager.abandonAudioFocus(audioFocusChangeListener)
+            }
+        } catch (_: Exception) {}
+    }
+
     override fun onDestroy() {
+        abandonMediaAudioFocus()
         updateKeepScreenOn(false)
         try {
             unregisterReceiver(pipActionReceiver)

@@ -25,6 +25,7 @@ import 'stream_settings_dialog.dart';
 import '../widgets/desktop_pip_view.dart';
 import '../widgets/vlc_mobile_player_overlay.dart';
 import '../widgets/cached_logo_image.dart';
+import '../widgets/tv_focusable.dart';
 
 class TvHomeScreen extends StatefulWidget {
   const TvHomeScreen({super.key});
@@ -228,6 +229,80 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     }
   }
 
+  void _handleBackNavigation(
+    TvStateProvider tvState, {
+    required bool isMobilePortrait,
+    required bool isMobile,
+  }) {
+    if (tvState.showBottomChannelList) {
+      tvState.setBottomChannelList(false);
+      return;
+    }
+    if (_showOsdInFullscreen) {
+      setState(() => _showOsdInFullscreen = false);
+      return;
+    }
+    if (tvState.isDesktopPip) {
+      tvState.exitDesktopPip();
+      return;
+    }
+    if (isMobilePortrait &&
+        _mobileNavIndex == 0 &&
+        _openedPlaylistInTab != null) {
+      setState(() => _openedPlaylistInTab = null);
+      return;
+    }
+    if (isMobilePortrait && _isMobileSearchOpen) {
+      setState(() {
+        _isMobileSearchOpen = false;
+        if (_searchController.text.isNotEmpty) {
+          _searchController.clear();
+          tvState.setSearchQuery('');
+        }
+      });
+      return;
+    }
+    // In Guide or EPG UI, pressing Back returns directly to the Player UI.
+    if (tvState.isEpgOverlayVisible) {
+      if (tvState.isPipMode) {
+        tvState.setPipMode(false);
+      }
+      if (isMobilePortrait && _mobileNavIndex == 2) {
+        if (tvState.activePlayingChannel != null ||
+            tvState.selectedChannel != null) {
+          _enterFullscreenLandscape(tvState);
+        } else {
+          setState(() => _mobileNavIndex = 1);
+          tvState.setViewMode(TvViewMode.quickOverlay);
+        }
+        return;
+      }
+      if (tvState.viewMode == TvViewMode.epgGrid ||
+          tvState.activePlayingChannel != null ||
+          tvState.selectedChannel != null) {
+        _enterFullscreenLandscape(tvState);
+        return;
+      }
+    } else {
+      if (isMobile) {
+        _exitFullscreenPortrait(tvState);
+        return;
+      }
+      if (tvState.isPlaying && tvState.pipEnabled && tvState.autoPipOnBack) {
+        tvState.enterSystemPip(context: context);
+        return;
+      }
+    }
+    final now = DateTime.now();
+    if (_lastBackPressAt != null &&
+        now.difference(_lastBackPressAt!) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBackPressAt = now;
+    TvToast.info(context, 'Press back again to exit');
+  }
+
   void _triggerOsd() {
     setState(() => _showOsdInFullscreen = true);
     _osdHideTimer?.cancel();
@@ -297,25 +372,17 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
 
     // 1. BACK / ESCAPE DISMISSAL HIERARCHY
     if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack) {
-      if (tvState.showBottomChannelList) {
-        tvState.setBottomChannelList(false);
-        return true;
-      } else if (_showOsdInFullscreen) {
-        setState(() => _showOsdInFullscreen = false);
-        return true;
-      } else if (!tvState.isEpgOverlayVisible) {
-        _exitFullscreenPortrait(tvState);
-        return true;
-      } else if (tvState.isDesktopPip) {
-        tvState.exitDesktopPip();
-        return true;
-      } else if (tvState.isPlaying) {
-        if (AppPlatform.isDesktop) {
-          tvState.toggleDesktopPip();
-        } else {
-          tvState.enterSystemPip(context: context);
-        }
-        return true;
+      if (event is KeyDownEvent) {
+        final size = MediaQuery.sizeOf(context);
+        final orientation = MediaQuery.orientationOf(context);
+        final isMobile = !AppPlatform.isAndroidTV && size.shortestSide < 600;
+        final isMobilePortrait =
+            isMobile && orientation == Orientation.portrait;
+        _handleBackNavigation(
+          tvState,
+          isMobilePortrait: isMobilePortrait,
+          isMobile: isMobile,
+        );
       }
       return true;
     }
@@ -490,8 +557,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       }
     }
 
-    // 18. FULLSCREEN ARROW KEYS & ENTER
-    if (!tvState.isEpgOverlayVisible) {
+    // 18. FULLSCREEN ARROW KEYS & ENTER (only when OSD and bottom channel bar are hidden so D-Pad can navigate them!)
+    if (!tvState.isEpgOverlayVisible &&
+        !_showOsdInFullscreen &&
+        !tvState.showBottomChannelList) {
       if (key == LogicalKeyboardKey.arrowUp) {
         tvState.playPreviousChannel();
         _triggerOsd();
@@ -735,55 +804,11 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (tvState.showBottomChannelList) {
-          tvState.setBottomChannelList(false);
-          return;
-        }
-        if (_showOsdInFullscreen) {
-          setState(() => _showOsdInFullscreen = false);
-          return;
-        }
-        if (!tvState.isEpgOverlayVisible) {
-          // Exit fullscreen, return to portrait split view
-          _exitFullscreenPortrait(tvState);
-          return;
-        }
-        if (isMobilePortrait &&
-            _mobileNavIndex == 0 &&
-            _openedPlaylistInTab != null) {
-          setState(() => _openedPlaylistInTab = null);
-          return;
-        }
-        if (isMobilePortrait && _isMobileSearchOpen) {
-          setState(() {
-            _isMobileSearchOpen = false;
-            if (_searchController.text.isNotEmpty) {
-              _searchController.clear();
-              tvState.setSearchQuery('');
-            }
-          });
-          return;
-        }
-        if (tvState.isPlaying &&
-            tvState.pipEnabled &&
-            (tvState.isPipMode || tvState.autoPipOnBack)) {
-          // When Background PiP is enabled, leaving via Back from In-App PiP
-          // transitions smoothly into OS-level PiP over other apps.
-          tvState.enterSystemPip(context: context);
-          return;
-        }
-        if (tvState.isPipMode) {
-          tvState.setPipMode(false);
-          return;
-        }
-        final now = DateTime.now();
-        if (_lastBackPressAt != null &&
-            now.difference(_lastBackPressAt!) < const Duration(seconds: 2)) {
-          SystemNavigator.pop();
-          return;
-        }
-        _lastBackPressAt = now;
-        TvToast.info(context, 'Press back again to exit');
+        _handleBackNavigation(
+          tvState,
+          isMobilePortrait: isMobilePortrait,
+          isMobile: isMobile,
+        );
       },
       child: Shortcuts(
         shortcuts: <ShortcutActivator, Intent>{
@@ -1118,117 +1143,115 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                     final pl = tvState.playlists[index];
                     final isActive = tvState.selectedPlaylist?.id == pl.id;
                     final isLocked = tvState.isPlaylistLocked(pl.id);
-                    return Material(
-                      color: isActive
-                          ? TvTheme.primary.withValues(alpha: 0.12)
-                          : TvTheme.surface,
+                    return TvFocusable(
                       borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () async {
-                          if (tvState.isPlaylistCurrentlyLocked(pl.id)) {
-                            final ok = await ParentalLockService.promptUnlock(
-                              context,
-                              tvState,
-                              title: pl.name,
-                            );
-                            if (!ok || !mounted) return;
-                            tvState.markPlaylistUnlocked(pl.id!);
-                          }
-                          if (!isActive) {
-                            await tvState.switchPlaylist(pl);
-                          }
-                          if (mounted) {
-                            setState(() => _openedPlaylistInTab = pl);
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: isActive
-                                  ? TvTheme.primary
-                                  : TvTheme.borderSubtle,
+                      focusBackgroundColor: TvTheme.surfaceFocus,
+                      onTap: () async {
+                        if (tvState.isPlaylistCurrentlyLocked(pl.id)) {
+                          final ok = await ParentalLockService.promptUnlock(
+                            context,
+                            tvState,
+                            title: pl.name,
+                          );
+                          if (!ok || !mounted) return;
+                          tvState.markPlaylistUnlocked(pl.id!);
+                        }
+                        if (!isActive) {
+                          await tvState.switchPlaylist(pl);
+                        }
+                        if (mounted) {
+                          setState(() => _openedPlaylistInTab = pl);
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? TvTheme.primary.withValues(alpha: 0.12)
+                              : TvTheme.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isActive
+                                ? TvTheme.primary
+                                : TvTheme.borderSubtle,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: TvTheme.primary.withValues(
+                                  alpha: 0.15,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                isLocked
+                                    ? Icons.lock_rounded
+                                    : Icons.playlist_play_rounded,
+                                color: isLocked
+                                    ? Colors.amberAccent
+                                    : TvTheme.primary,
+                              ),
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: TvTheme.primary.withValues(
-                                    alpha: 0.15,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    pl.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
                                   ),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Icon(
-                                  isLocked
-                                      ? Icons.lock_rounded
-                                      : Icons.playlist_play_rounded,
-                                  color: isLocked
-                                      ? Colors.amberAccent
-                                      : TvTheme.primary,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      pl.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${pl.type.name.toUpperCase()} • ${pl.channelCount} channels',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: TvTheme.textMuted,
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${pl.type.name.toUpperCase()} • ${pl.channelCount} channels',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: TvTheme.textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.refresh_rounded,
-                                  color: TvTheme.primaryAccent,
-                                  size: 20,
-                                ),
-                                tooltip: 'Sync Playlist',
-                                onPressed: () async {
-                                  try {
-                                    final count = await tvState.refreshPlaylist(
-                                      pl,
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.refresh_rounded,
+                                color: TvTheme.primaryAccent,
+                                size: 20,
+                              ),
+                              tooltip: 'Sync Playlist',
+                              onPressed: () async {
+                                try {
+                                  final count = await tvState.refreshPlaylist(
+                                    pl,
+                                  );
+                                  if (context.mounted) {
+                                    TvToast.success(
+                                      context,
+                                      'Synced "${pl.name}" ($count channels)',
                                     );
-                                    if (context.mounted) {
-                                      TvToast.success(
-                                        context,
-                                        'Synced "${pl.name}" ($count channels)',
-                                      );
-                                    }
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      TvToast.error(context, 'Sync failed: $e');
-                                    }
                                   }
-                                },
-                              ),
-                              const Icon(
-                                Icons.chevron_right_rounded,
-                                color: TvTheme.textMuted,
-                              ),
-                            ],
-                          ),
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    TvToast.error(context, 'Sync failed: $e');
+                                  }
+                                }
+                              },
+                            ),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              color: TvTheme.textMuted,
+                            ),
+                          ],
                         ),
                       ),
                     );
@@ -1954,8 +1977,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             children: [
               // Active Playlist display / quick tap
               Expanded(
-                child: InkWell(
+                child: TvFocusable(
                   borderRadius: BorderRadius.circular(8),
+                  focusBackgroundColor: TvTheme.surfaceFocus,
                   onTap: () {
                     PlaylistManagerDialog.show(context);
                   },
@@ -2183,63 +2207,107 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     );
   }
 
+  Widget _buildCompactTopBarAction({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    Color iconColor = Colors.white,
+    bool isActive = false,
+    Color? activeColor,
+  }) {
+    final highlight = activeColor ?? TvTheme.primaryAccent;
+    return TvFocusable(
+      tooltip: tooltip,
+      borderRadius: BorderRadius.circular(8),
+      focusBackgroundColor: TvTheme.surfaceFocus,
+      onTap: onTap,
+      child: Container(
+        width: 34,
+        height: 34,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isActive
+              ? highlight.withValues(alpha: 0.22)
+              : TvTheme.surfaceElevated.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isActive ? highlight : TvTheme.borderSubtle,
+          ),
+        ),
+        child: Icon(icon, size: 18, color: isActive ? highlight : iconColor),
+      ),
+    );
+  }
+
   Widget _buildDesktopTopBar(BuildContext context, TvStateProvider tvState) {
+    final isEpgGrid = tvState.viewMode == TvViewMode.epgGrid;
     return Container(
       color: Colors.transparent,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       child: Row(
         children: [
-          // Brand Logo & Title
+          // Compact Brand Logo & Title
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
                   color: TvTheme.primary,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(7),
                 ),
                 child: const Icon(
                   Icons.live_tv_rounded,
                   color: Colors.white,
-                  size: 22,
+                  size: 18,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Text(
                 'TiviPlayer',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.bold,
-                  letterSpacing: 0.5,
+                  letterSpacing: 0.3,
                 ),
               ),
             ],
           ),
 
-          const SizedBox(width: 28),
+          const SizedBox(width: 14),
 
-          // Search Bar
+          // Compact Search Bar
           Expanded(
             child: SizedBox(
-              height: 40,
+              height: 34,
               child: TextField(
                 controller: _searchController,
                 focusNode: _searchFocusNode,
                 onTapOutside: (_) => _searchFocusNode.unfocus(),
                 onChanged: (val) => tvState.setSearchQuery(val),
+                style: const TextStyle(fontSize: 12.5, color: Colors.white),
                 decoration: InputDecoration(
                   hintText: 'Search channels or genres...',
                   hintStyle: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 12,
                     color: TvTheme.textMuted,
                   ),
                   prefixIcon: const Icon(
                     Icons.search_rounded,
-                    size: 18,
+                    size: 16,
                     color: TvTheme.textMuted,
+                  ),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 34,
+                    minHeight: 34,
                   ),
                   suffixIcon: _searchController.text.isNotEmpty
                       ? IconButton(
-                          icon: const Icon(Icons.clear_rounded, size: 18),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 30,
+                            minHeight: 30,
+                          ),
+                          icon: const Icon(Icons.clear_rounded, size: 16),
                           onPressed: () {
                             _searchController.clear();
                             tvState.setSearchQuery('');
@@ -2248,358 +2316,247 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                       : null,
                   filled: true,
                   fillColor: TvTheme.surfaceElevated.withValues(alpha: 0.8),
-                  contentPadding: EdgeInsets.zero,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 10),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(20),
-                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: const BorderSide(color: TvTheme.borderSubtle),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: const BorderSide(color: TvTheme.borderSubtle),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: const BorderSide(
+                      color: Colors.white,
+                      width: 2,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
 
-          const SizedBox(width: 20),
+          const SizedBox(width: 10),
 
-          // Mode Selector: List vs EPG Grid
-          SegmentedButton<TvViewMode>(
-            segments: const [
-              ButtonSegment(
-                value: TvViewMode.quickOverlay,
-                icon: Icon(Icons.view_list_rounded, size: 18),
-                label: Text('List View', style: TextStyle(fontSize: 12)),
-              ),
-              ButtonSegment(
-                value: TvViewMode.epgGrid,
-                icon: Icon(Icons.grid_view_rounded, size: 18),
-                label: Text('EPG Grid', style: TextStyle(fontSize: 12)),
-              ),
-            ],
-            selected: {tvState.viewMode},
-            onSelectionChanged: (newVal) {
-              tvState.setViewMode(newVal.first);
-            },
-            style: ButtonStyle(
-              backgroundColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.selected)) {
-                  return TvTheme.primary;
-                }
-                return TvTheme.surfaceElevated;
-              }),
+          // Compact Mode Selector: List View vs EPG Grid
+          Container(
+            height: 34,
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: TvTheme.surfaceElevated.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: TvTheme.borderSubtle),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TvFocusable(
+                  tooltip: 'List View',
+                  borderRadius: BorderRadius.circular(7),
+                  focusBackgroundColor: TvTheme.surfaceFocus,
+                  onTap: () => tvState.setViewMode(TvViewMode.quickOverlay),
+                  child: Container(
+                    height: 30,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: !isEpgGrid ? TvTheme.primary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.view_list_rounded,
+                          size: 16,
+                          color: !isEpgGrid ? Colors.white : TvTheme.textMuted,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'List',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: !isEpgGrid
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                            color: !isEpgGrid
+                                ? Colors.white
+                                : TvTheme.textBright,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 2),
+                TvFocusable(
+                  tooltip: 'EPG Guide Grid',
+                  borderRadius: BorderRadius.circular(7),
+                  focusBackgroundColor: TvTheme.surfaceFocus,
+                  onTap: () => tvState.setViewMode(TvViewMode.epgGrid),
+                  child: Container(
+                    height: 30,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: isEpgGrid ? TvTheme.primary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.calendar_view_day_rounded,
+                          size: 15,
+                          color: isEpgGrid ? Colors.white : TvTheme.textMuted,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'EPG',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: isEpgGrid
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                            color: isEpgGrid
+                                ? Colors.white
+                                : TvTheme.textBright,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
 
-          const SizedBox(width: 14),
+          const SizedBox(width: 6),
 
-          // Favorites Toggle
-          FilterChip(
-            selected: tvState.isFavoritesOnly,
-            onSelected: (_) => tvState.toggleFavoritesFilter(),
-            label: const Text('Favorites'),
-            avatar: Icon(
-              tvState.isFavoritesOnly
-                  ? Icons.star_rounded
-                  : Icons.star_outline_rounded,
-              size: 18,
-              color: tvState.isFavoritesOnly
-                  ? TvTheme.accentGold
-                  : TvTheme.textMuted,
-            ),
-            backgroundColor: Colors.transparent,
-            selectedColor: TvTheme.accentGold.withValues(alpha: 0.2),
-            labelStyle: TextStyle(
-              color: tvState.isFavoritesOnly
-                  ? TvTheme.accentGold
-                  : TvTheme.textBright,
-              fontSize: 12,
-            ),
+          // Compact Channel List / Grid View Toggle
+          _buildCompactTopBarAction(
+            icon: tvState.isChannelGridView
+                ? Icons.view_list_rounded
+                : Icons.grid_view_rounded,
+            tooltip: tvState.isChannelGridView
+                ? 'Switch Channels to List View'
+                : 'Switch Channels to Grid View',
+            isActive: tvState.isChannelGridView,
+            onTap: () => tvState.toggleChannelGridView(),
           ),
 
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
 
-          // Active Playlist Display & Quick Switcher
-          InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () {
-              PlaylistManagerDialog.show(context);
-            },
+          // Compact Sort Menu Button
+          _buildSortMenuButton(tvState, isMobile: true),
+
+          const SizedBox(width: 6),
+
+          // Compact Favorites Toggle
+          _buildCompactTopBarAction(
+            icon: tvState.isFavoritesOnly
+                ? Icons.star_rounded
+                : Icons.star_outline_rounded,
+            tooltip: 'Favorites (B)',
+            isActive: tvState.isFavoritesOnly,
+            activeColor: TvTheme.accentGold,
+            iconColor: Colors.white70,
+            onTap: () => tvState.toggleFavoritesFilter(),
+          ),
+
+          const SizedBox(width: 6),
+
+          // Compact Active Playlist Switcher Pill
+          TvFocusable(
+            tooltip: 'Manage / Switch Playlists',
+            borderRadius: BorderRadius.circular(8),
+            focusBackgroundColor: TvTheme.surfaceFocus,
+            onTap: () => PlaylistManagerDialog.show(context),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 9),
               decoration: BoxDecoration(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
+                color: TvTheme.surfaceElevated.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: TvTheme.borderSubtle),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (tvState.isEpgSyncing)
-                    const Padding(
-                      padding: EdgeInsets.only(right: 4),
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: TvTheme.primaryAccent,
-                        ),
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: TvTheme.primaryAccent,
                       ),
                     )
                   else
                     const Icon(
                       Icons.playlist_play_rounded,
-                      size: 20,
+                      size: 17,
                       color: TvTheme.primaryAccent,
                     ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 5),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 160),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // const Text(
-                        //   'PLAYLIST',
-                        //   style: TextStyle(
-                        //     fontSize: 9,
-                        //     fontWeight: FontWeight.bold,
-                        //     letterSpacing: 0.8,
-                        //     color: TvTheme.textMuted,
-                        //   ),
-                        // ),
-                        Text(
-                          tvState.selectedPlaylist?.name ?? 'Playlists',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: Text(
+                      tvState.selectedPlaylist?.name ?? 'Playlists',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  if (tvState.playlists.length > 1)
-                    PopupMenuButton<Playlist?>(
-                      tooltip: 'Switch Playlist',
-                      icon: const Icon(
-                        Icons.arrow_drop_down_rounded,
-                        color: TvTheme.primaryAccent,
-                        size: 20,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      color: TvTheme.surfaceElevated,
-                      onSelected: (p) async {
-                        if (p != null) {
-                          if (tvState.isPlaylistCurrentlyLocked(p.id)) {
-                            final ok = await ParentalLockService.promptUnlock(
-                              context,
-                              tvState,
-                              title: p.name,
-                            );
-                            if (!ok || !context.mounted) return;
-                            tvState.markPlaylistUnlocked(p.id!);
-                          }
-                          await tvState.switchPlaylist(p);
-                          if (context.mounted) {
-                            TvToast.success(context, 'Switched to "${p.name}"');
-                          }
-                        }
-                      },
-                      itemBuilder: (context) => [
-                        ...tvState.playlists.map(
-                          (p) => PopupMenuItem<Playlist?>(
-                            value: p,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  tvState.selectedPlaylist?.id == p.id
-                                      ? Icons.check_circle_rounded
-                                      : Icons.playlist_play_rounded,
-                                  size: 16,
-                                  color: tvState.selectedPlaylist?.id == p.id
-                                      ? const Color(0xFF10B981)
-                                      : TvTheme.textMuted,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    p.name,
-                                    style: TextStyle(
-                                      fontWeight:
-                                          tvState.selectedPlaylist?.id == p.id
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
-                                      color:
-                                          tvState.selectedPlaylist?.id == p.id
-                                          ? Colors.white
-                                          : TvTheme.textBright,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '${p.channelCount} ch',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: TvTheme.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const PopupMenuDivider(),
-                        if (tvState.selectedPlaylist != null)
-                          PopupMenuItem(
-                            onTap: () {
-                              final pl = tvState.selectedPlaylist!;
-                              Future.delayed(Duration.zero, () async {
-                                try {
-                                  final count = await tvState.refreshPlaylist(
-                                    pl,
-                                  );
-                                  if (context.mounted) {
-                                    TvToast.success(
-                                      context,
-                                      'Synced "${pl.name}" ($count channels)',
-                                    );
-                                  }
-                                } catch (e) {
-                                  if (context.mounted) {
-                                    TvToast.error(context, 'Sync failed: $e');
-                                  }
-                                }
-                              });
-                            },
-                            child: const Row(
-                              children: [
-                                Icon(
-                                  Icons.refresh_rounded,
-                                  size: 16,
-                                  color: Colors.greenAccent,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'Sync Active Playlist',
-                                  style: TextStyle(
-                                    color: Colors.greenAccent,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        PopupMenuItem(
-                          onTap: () {
-                            Future.delayed(Duration.zero, () {
-                              if (context.mounted) {
-                                PlaylistManagerDialog.show(context);
-                              }
-                            });
-                          },
-                          child: const Row(
-                            children: [
-                              Icon(
-                                Icons.settings_rounded,
-                                size: 16,
-                                color: TvTheme.primaryAccent,
-                              ),
-                              SizedBox(width: 8),
-                              Text(
-                                'Manage Playlists...',
-                                style: TextStyle(
-                                  color: TvTheme.primaryAccent,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    const Icon(
-                      Icons.tune_rounded,
-                      size: 14,
-                      color: TvTheme.textMuted,
-                    ),
+                  const SizedBox(width: 2),
+                  const Icon(
+                    Icons.expand_more_rounded,
+                    size: 15,
+                    color: TvTheme.textMuted,
+                  ),
                 ],
               ),
             ),
           ),
 
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
 
-          // Sort & Grid/List View Toggle
-          const SizedBox(width: 8),
-          _buildSortMenuButton(tvState, isMobile: false),
-          IconButton(
-            tooltip: tvState.isChannelGridView
-                ? 'Switch to List View'
-                : 'Switch to Grid View',
-            icon: Icon(
-              tvState.isChannelGridView
-                  ? Icons.view_list_rounded
-                  : Icons.grid_view_rounded,
-              color: tvState.isChannelGridView
-                  ? TvTheme.primaryAccent
-                  : Colors.white,
-              size: 22,
-            ),
-            onPressed: () => tvState.toggleChannelGridView(),
-          ),
-
-          // Recordings Screen
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: TvTheme.surfaceElevated,
-              foregroundColor: TvTheme.textBright,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () {
+          // Compact Recordings (DVR) Button
+          _buildCompactTopBarAction(
+            icon: Icons.fiber_smart_record_rounded,
+            tooltip: 'Recordings (R)',
+            iconColor: Colors.redAccent,
+            onTap: () {
               showDialog(
                 context: context,
                 builder: (_) => const RecordingsScreen(),
               );
             },
-            icon: const Icon(
-              Icons.fiber_smart_record_rounded,
-              size: 18,
-              color: Colors.redAccent,
-            ),
-            label: const Text('Recordings (R)', style: TextStyle(fontSize: 13)),
           ),
 
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
 
-          // Picture-in-Picture Toggle
-          if (tvState.pipEnabled)
-            IconButton(
+          // Compact Picture-in-Picture Toggle
+          if (tvState.pipEnabled) ...[
+            _buildCompactTopBarAction(
+              icon: tvState.isPipMode
+                  ? Icons.picture_in_picture_alt_rounded
+                  : Icons.picture_in_picture_rounded,
               tooltip: 'Picture-in-Picture (P)',
-              icon: Icon(
-                tvState.isPipMode
-                    ? Icons.picture_in_picture_alt_rounded
-                    : Icons.picture_in_picture_rounded,
-                color: tvState.isPipMode ? TvTheme.primaryAccent : Colors.white,
-                size: 24,
-              ),
-              onPressed: () => tvState.enterSystemPip(context: context),
+              isActive: tvState.isPipMode,
+              onTap: () => tvState.enterSystemPip(context: context),
             ),
+            const SizedBox(width: 6),
+          ],
 
-          // Stream & Video Settings
-          IconButton(
-            tooltip: 'Video Quality & Stream Settings (S/O)',
-            icon: const Icon(Icons.tune_rounded, color: Colors.white, size: 24),
-            onPressed: () {
+          // Compact Stream & Video Settings
+          _buildCompactTopBarAction(
+            icon: Icons.tune_rounded,
+            tooltip: 'Stream Settings (O)',
+            onTap: () {
               showDialog(
                 context: context,
                 builder: (_) => const StreamSettingsDialog(initialTabIndex: 0),
@@ -2607,32 +2564,26 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             },
           ),
 
-          // Dedicated App Settings
-          IconButton(
+          const SizedBox(width: 6),
+
+          // Compact App Settings
+          _buildCompactTopBarAction(
+            icon: Icons.settings_outlined,
             tooltip: 'App Settings',
-            icon: const Icon(
-              Icons.settings_outlined,
-              color: Colors.white,
-              size: 23,
-            ),
-            onPressed: () {
+            onTap: () {
               Navigator.of(
                 context,
               ).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
             },
           ),
 
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
 
-          // Fullscreen Toggle button
-          IconButton(
+          // Compact Player / Video Fullscreen Toggle
+          _buildCompactTopBarAction(
+            icon: Icons.fullscreen_rounded,
             tooltip: 'Video Fullscreen (T)',
-            icon: const Icon(
-              Icons.fullscreen_rounded,
-              color: Colors.white,
-              size: 26,
-            ),
-            onPressed: () => _toggleFullscreenOrientation(tvState),
+            onTap: () => _toggleFullscreenOrientation(tvState),
           ),
         ],
       ),
@@ -2674,52 +2625,72 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                     !tvState.isFavoritesOnly &&
                     tvState.selectedGroup?.id == group.id;
 
-                return ListTile(
-                  dense: true,
-                  selected: isSelected,
-                  selectedTileColor: TvTheme.primary.withValues(alpha: 0.22),
-                  focusColor: TvTheme.primaryAccent.withValues(alpha: 0.42),
-                  hoverColor: TvTheme.surfaceFocus,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                return TvFocusable(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
                   ),
-                  leading: Icon(
-                    Icons.folder_rounded,
-                    size: 18,
-                    color: isSelected
-                        ? TvTheme.primaryAccent
-                        : TvTheme.textMuted,
-                  ),
-                  title: Text(
-                    group.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: isSelected
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                      color: isSelected ? TvTheme.textBright : Colors.white70,
-                    ),
-                  ),
-                  trailing: Container(
+                  borderRadius: BorderRadius.circular(8),
+                  focusBackgroundColor: TvTheme.surfaceFocus,
+                  onTap: () => tvState.selectGroup(group),
+                  child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
+                      horizontal: 10,
+                      vertical: 9,
                     ),
                     decoration: BoxDecoration(
-                      color: TvTheme.surfaceElevated,
-                      borderRadius: BorderRadius.circular(10),
+                      color: isSelected
+                          ? TvTheme.primary.withValues(alpha: 0.22)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Text(
-                      '${group.channelCount}',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: TvTheme.textMuted,
-                      ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.folder_rounded,
+                          size: 17,
+                          color: isSelected
+                              ? TvTheme.primaryAccent
+                              : TvTheme.textMuted,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            group.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: isSelected
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                              color: isSelected
+                                  ? TvTheme.textBright
+                                  : Colors.white70,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: TvTheme.surfaceElevated,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${group.channelCount}',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: TvTheme.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  onTap: () => tvState.selectGroup(group),
                 );
               },
             ),
@@ -2738,7 +2709,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     }
 
     return Container(
-      height: 48,
+      height: 44,
       color: Colors.black.withValues(alpha: 0.25),
       child: ListView.separated(
         controller: _mobileCategoriesScrollController,
@@ -2751,51 +2722,54 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           final isSelected =
               !tvState.isFavoritesOnly && tvState.selectedGroup?.id == group.id;
 
-          return ChoiceChip(
-            selected: isSelected,
-            onSelected: (_) => tvState.selectGroup(group),
-            backgroundColor: Colors.transparent,
-            selectedColor: TvTheme.primary,
-            showCheckmark: false,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            label: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  group.name,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                    color: isSelected ? Colors.white : TvTheme.textBright,
-                  ),
+          return TvFocusable(
+            borderRadius: BorderRadius.circular(16),
+            focusBackgroundColor: TvTheme.surfaceFocus,
+            onTap: () => tvState.selectGroup(group),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: isSelected ? TvTheme.primary : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isSelected
+                      ? TvTheme.primaryAccent
+                      : TvTheme.borderSubtle,
                 ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSelected ? Colors.white24 : Colors.black26,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '${group.channelCount}',
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    group.name,
                     style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: isSelected ? Colors.white : TvTheme.textMuted,
+                      fontSize: 12,
+                      fontWeight: isSelected
+                          ? FontWeight.bold
+                          : FontWeight.w500,
+                      color: isSelected ? Colors.white : TvTheme.textBright,
                     ),
                   ),
-                ),
-              ],
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: isSelected
-                    ? TvTheme.primaryAccent
-                    : TvTheme.borderSubtle,
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isSelected ? Colors.white24 : Colors.black26,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '${group.channelCount}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: isSelected ? Colors.white : TvTheme.textMuted,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           );
@@ -2984,6 +2958,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             isPlaying: isPlaying,
             isMobile: isMobile,
             playFullscreenOnTap: playFullscreenOnTap,
+            autofocus:
+                AppPlatform.isAndroidTV &&
+                (isSelected || (tvState.selectedChannel == null && index == 0)),
           );
         },
       );
@@ -3009,6 +2986,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             autofocus:
                 AppPlatform.isAndroidTV &&
                 (isSelected || (tvState.selectedChannel == null && index == 0)),
+            onFocusChange: (focused) {
+              if (focused) tvState.selectChannel(channel);
+            },
             onTap: () async {
               tvState.playChannel(channel);
               if (playFullscreenOnTap) {
@@ -3106,116 +3086,120 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     required bool isPlaying,
     required bool isMobile,
     bool playFullscreenOnTap = false,
+    bool autofocus = false,
   }) {
-    return Material(
-      color: isPlaying
-          ? TvTheme.primary.withValues(alpha: 0.16)
-          : isSelected
-          ? TvTheme.surfaceFocus
-          : TvTheme.surface,
+    return TvFocusable(
+      autofocus: autofocus,
       borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          tvState.playChannel(channel);
-          if (playFullscreenOnTap) {
-            _enterFullscreenLandscape(tvState);
-          } else if (!isMobile) {
-            await Future.delayed(const Duration(milliseconds: 300));
-            tvState.toggleEpgOverlay();
-          }
-        },
-        onLongPress: isMobile
-            ? () {
-                tvState.selectChannel(channel);
-                _showChannelEpgSheet(context, channel, tvState);
-              }
-            : null,
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isPlaying
-                  ? TvTheme.primary
-                  : isSelected
-                  ? TvTheme.primaryAccent
-                  : TvTheme.borderSubtle,
-              width: isPlaying ? 1.5 : 1.0,
-            ),
+      focusBackgroundColor: TvTheme.surfaceFocus,
+      onFocusChange: (focused) {
+        if (focused) tvState.selectChannel(channel);
+      },
+      onTap: () async {
+        tvState.playChannel(channel);
+        if (playFullscreenOnTap) {
+          _enterFullscreenLandscape(tvState);
+        } else if (!isMobile) {
+          await Future.delayed(const Duration(milliseconds: 300));
+          tvState.toggleEpgOverlay();
+        }
+      },
+      onLongPress: isMobile
+          ? () {
+              tvState.selectChannel(channel);
+              _showChannelEpgSheet(context, channel, tvState);
+            }
+          : null,
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: isPlaying
+              ? TvTheme.primary.withValues(alpha: 0.16)
+              : isSelected
+              ? TvTheme.surfaceFocus
+              : TvTheme.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isPlaying
+                ? TvTheme.primary
+                : isSelected
+                ? TvTheme.primaryAccent
+                : TvTheme.borderSubtle,
+            width: isPlaying ? 1.5 : 1.0,
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    tvState.showChannelNumbers
-                        ? '#${channel.channelNumber}'
-                        : '',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: TvTheme.textMuted,
-                      fontWeight: FontWeight.w600,
-                    ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  tvState.showChannelNumbers
+                      ? '#${channel.channelNumber}'
+                      : '',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: TvTheme.textMuted,
+                    fontWeight: FontWeight.w600,
                   ),
-                  InkWell(
-                    onTap: () => tvState.toggleFavorite(channel),
-                    child: Icon(
-                      channel.isFavorite
-                          ? Icons.star_rounded
-                          : Icons.star_outline_rounded,
-                      size: 15,
-                      color: channel.isFavorite
-                          ? TvTheme.accentGold
-                          : TvTheme.textMuted,
-                    ),
+                ),
+                InkWell(
+                  canRequestFocus: false,
+                  onTap: () => tvState.toggleFavorite(channel),
+                  child: Icon(
+                    channel.isFavorite
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    size: 15,
+                    color: channel.isFavorite
+                        ? TvTheme.accentGold
+                        : TvTheme.textMuted,
                   ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Expanded(
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: TvTheme.surfaceElevated,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  padding: const EdgeInsets.all(6),
-                  child: channel.logoUrl != null
-                      ? CachedLogoImage(
-                          url: channel.logoUrl!,
-                          fit: BoxFit.contain,
-                          fallback: const Icon(
-                            Icons.live_tv_rounded,
-                            color: TvTheme.primaryAccent,
-                            size: 26,
-                          ),
-                        )
-                      : const Icon(
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: TvTheme.surfaceElevated,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                clipBehavior: Clip.antiAlias,
+                padding: const EdgeInsets.all(6),
+                child: channel.logoUrl != null
+                    ? CachedLogoImage(
+                        url: channel.logoUrl!,
+                        fit: BoxFit.contain,
+                        fallback: const Icon(
                           Icons.live_tv_rounded,
                           color: TvTheme.primaryAccent,
                           size: 26,
                         ),
-                ),
+                      )
+                    : const Icon(
+                        Icons.live_tv_rounded,
+                        color: TvTheme.primaryAccent,
+                        size: 26,
+                      ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                channel.name,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.2,
-                  fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
-                  color: isPlaying ? Colors.white : TvTheme.textBright,
-                ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              channel.name,
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.2,
+                fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
+                color: isPlaying ? Colors.white : TvTheme.textBright,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

@@ -13,6 +13,7 @@ import 'package:video_player/video_player.dart' as vp;
 import '../../models/channel.dart';
 import '../../providers/tv_state_provider.dart';
 import '../../services/screen_wake_service.dart';
+import '../../services/system_pip_service.dart';
 import '../../services/app_platform.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/external_player_service.dart';
@@ -87,6 +88,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   StreamSubscription? _positionSubscription;
   StreamSubscription? _durationSubscription;
   StreamSubscription? _bufferSubscription;
+  StreamSubscription? _logSubscription;
+  bool _mpvConfigured = false;
 
   // Auto-retry & diagnostics state
   Timer? _autoRetryTimer;
@@ -103,6 +106,20 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     channel: widget.channel,
   );
 
+  /// On mobile, hardware media volume (STREAM_MUSIC) controls loudness, so keep
+  /// internal player gain at full (100 / 1.0) unless explicitly muted.
+  double _effectiveMpvVolume(double volume, bool isMuted) {
+    if (isMuted) return 0.0;
+    if (AppPlatform.isMobile) return 100.0;
+    return (volume.clamp(0.0, 1.0)) * 100.0;
+  }
+
+  double _effectiveExoVolume(double volume, bool isMuted) {
+    if (isMuted) return 0.0;
+    if (AppPlatform.isMobile) return 1.0;
+    return volume.clamp(0.0, 1.0);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -112,6 +129,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       try {
         tvState.registerPlaybackRateCallback((rate) {
           _androidController?.setPlaybackSpeed(rate);
+        });
+        tvState.registerVolumeCallback((volume, isMuted) {
+          _androidController?.setVolume(_effectiveExoVolume(volume, isMuted));
         });
         tvState.registerSeekCallback((target) async {
           await _androidController?.seekTo(target);
@@ -173,13 +193,46 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     }
   }
 
+  Future<void> _configureMpvProperties() async {
+    if (_player == null || _mpvConfigured) return;
+    _mpvConfigured = true;
+    try {
+      final dynamic platform = _player!.platform;
+      if (AppPlatform.isAndroid) {
+        // media_kit defaults to ao=opensles on Android, which is deprecated on
+        // Android 11+ and often produces no audio on modern phones, Android TV,
+        // and Bluetooth routes. Prefer Android's native AudioTrack with OpenSL ES fallback.
+        await platform?.setProperty('ao', 'audiotrack,opensles');
+        await platform?.setProperty('audio-fallback-to-null', 'yes');
+        await platform?.setProperty('mute', 'no');
+        await platform?.setProperty('aid', 'auto');
+      }
+      await platform?.setProperty(
+        'user-agent',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+      );
+      await platform?.setProperty('network-timeout', '20');
+      await platform?.setProperty(
+        'demuxer-lavf-o',
+        'seg_max_retry=5,strict=experimental,allowed_extensions=ALL,reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
+      );
+    } catch (e) {
+      _mpvConfigured = false;
+      debugPrint('[VideoPlayerWidget] Failed to configure mpv properties: $e');
+    }
+  }
+
   void _ensurePlayerInitialized() {
     if (_player != null && _videoController != null) return;
 
     try {
       final tvState = context.read<TvStateProvider>();
+      _mpvConfigured = false;
       _player = Player(
-        configuration: PlayerConfiguration(bufferSize: tvState.bufferSizeBytes),
+        configuration: PlayerConfiguration(
+          bufferSize: tvState.bufferSizeBytes,
+          logLevel: MPVLogLevel.warn,
+        ),
       );
 
       _videoController = VideoController(
@@ -189,22 +242,24 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         ),
       );
 
+      _logSubscription = _player!.stream.log.listen((log) {
+        final prefix = log.prefix.toLowerCase();
+        if (prefix.contains('ao') ||
+            prefix.contains('ad') ||
+            prefix.contains('audio')) {
+          debugPrint(
+            '[VideoPlayerWidget][mpv:${log.prefix}][${log.level}] ${log.text}',
+          );
+        }
+      });
+
       try {
-        _player?.setVolume(tvState.isMuted ? 0.0 : (tvState.volume * 100.0));
+        _player?.setVolume(_effectiveMpvVolume(tvState.volume, tvState.isMuted));
         _player?.setRate(tvState.playbackRate);
         tvState.registerPlayer(_player);
         tvState.registerSeekCallback((target) async {
           await _player?.seek(target);
         });
-        (_player!.platform as dynamic)?.setProperty(
-          'user-agent',
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-        );
-        (_player!.platform as dynamic)?.setProperty('network-timeout', '20');
-        (_player!.platform as dynamic)?.setProperty(
-          'demuxer-lavf-o',
-          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
-        );
       } catch (_) {}
 
       _bufferingSubscription = _player!.stream.buffering.listen((isBuffering) {
@@ -386,10 +441,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           ''');
         } else if (_useAndroidExoPlayer) {
           final tvState = context.read<TvStateProvider>();
-          _androidController?.setVolume(widget.isMuted ? 0.0 : tvState.volume);
+          _androidController?.setVolume(
+            _effectiveExoVolume(tvState.volume, widget.isMuted),
+          );
         } else if (_player != null) {
           final tvState = context.read<TvStateProvider>();
-          _player!.setVolume(widget.isMuted ? 0.0 : (tvState.volume * 100.0));
+          _player!.setVolume(
+            _effectiveMpvVolume(tvState.volume, widget.isMuted),
+          );
         }
       }
       // 2. Dynamic Play / Stop reactive handler
@@ -416,6 +475,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           }
         } else if (_player != null) {
           if (widget.isPlaying) {
+            if (AppPlatform.isAndroid) {
+              SystemPipService.requestAudioFocus().ignore();
+            }
             _player!.play();
           } else {
             _player!.pause();
@@ -447,6 +509,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       }
       tvState.registerPlaybackRateCallback((rate) {
         _androidController?.setPlaybackSpeed(rate);
+      });
+      tvState.registerVolumeCallback((volume, isMuted) {
+        _androidController?.setVolume(_effectiveExoVolume(volume, isMuted));
       });
       tvState.registerSeekCallback((target) async {
         await _androidController?.seekTo(target);
@@ -714,7 +779,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                 await controller.seekTo(_pendingResumePosition!);
               }
               _pendingResumePosition = null;
-              await controller.setVolume(widget.isMuted ? 0.0 : initialVolume);
+              await controller.setVolume(
+                _effectiveExoVolume(initialVolume, widget.isMuted),
+              );
               await controller.setPlaybackSpeed(initialPlaybackRate);
               if (widget.isPlaying) {
                 await controller.play();
@@ -753,7 +820,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           ScreenWakeService.keepScreenOn(widget.isPlaying);
         }
       } else {
-        // Desktop / macOS Engine: media_kit (libmpv)
+        // media_kit (libmpv) Engine: Desktop & Android (Auto / LibMPV)
+        await _configureMpvProperties();
+        if (AppPlatform.isAndroid && widget.isPlaying) {
+          await SystemPipService.requestAudioFocus();
+        }
         if (_isInitialized) {
           await _player!.stop();
         }
@@ -774,7 +845,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
               final headers = Map<String, String>.from(requestHeaders);
               headers['User-Agent'] = ua;
               try {
-                (_player!.platform as dynamic)?.setProperty('user-agent', ua);
+                await (_player!.platform as dynamic)?.setProperty(
+                  'user-agent',
+                  ua,
+                );
               } catch (_) {}
 
               await _player!.open(
@@ -782,7 +856,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                 play: widget.isPlaying,
               );
               await _player!.setVolume(
-                widget.isMuted ? 0.0 : (initialVolume * 100.0),
+                _effectiveMpvVolume(initialVolume, widget.isMuted),
               );
               await _player!.setRate(initialPlaybackRate);
               openedSuccessfully = true;
@@ -1155,7 +1229,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _bufferingDebounceTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
     try {
-      context.read<TvStateProvider>().registerSeekCallback(null);
+      final provider = context.read<TvStateProvider>();
+      provider.registerVolumeCallback(null);
+      provider.registerSeekCallback(null);
     } catch (_) {}
     if (_androidController != null) {
       final old = _androidController!;
@@ -1184,6 +1260,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           await _player!.stop();
         } catch (_) {}
       }
+      if (AppPlatform.isAndroid) {
+        SystemPipService.abandonAudioFocus().ignore();
+      }
     }
     _isBuffering = false;
   }
@@ -1198,12 +1277,15 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _positionSubscription?.cancel();
     _durationSubscription?.cancel();
     _bufferSubscription?.cancel();
+    _logSubscription?.cancel();
     _bufferingSubscription = null;
     _errorSubscription = null;
     _playingSubscription = null;
     _positionSubscription = null;
     _durationSubscription = null;
     _bufferSubscription = null;
+    _logSubscription = null;
+    _mpvConfigured = false;
     if (_player != null) {
       try {
         final provider = context.read<TvStateProvider>();
@@ -1227,10 +1309,15 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   @override
   void dispose() {
     ScreenWakeService.keepScreenOn(false);
+    if (AppPlatform.isAndroid) {
+      SystemPipService.abandonAudioFocus().ignore();
+    }
     _disposeWebPlayer();
     try {
-      context.read<TvStateProvider>().registerPlaybackRateCallback(null);
-      context.read<TvStateProvider>().registerSeekCallback(null);
+      final provider = context.read<TvStateProvider>();
+      provider.registerPlaybackRateCallback(null);
+      provider.registerVolumeCallback(null);
+      provider.registerSeekCallback(null);
     } catch (_) {}
     _disposeAndroidPlayer();
     _disposePlayer();

@@ -42,6 +42,44 @@ class TvTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: ButtonStyle(
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return primaryAccent.withValues(alpha: 0.35);
+            }
+            return null;
+          }),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: Colors.white, width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ButtonStyle(
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return primaryAccent.withValues(alpha: 0.35);
+            }
+            return null;
+          }),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: Colors.white, width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return primaryAccent.withValues(alpha: 0.32);
+            }
+            return null;
+          }),
           side: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.focused)) {
               return const BorderSide(color: Colors.white, width: 2);
@@ -52,13 +90,23 @@ class TvTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: ButtonStyle(
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return primaryAccent.withValues(alpha: 0.28);
+            }
+            return null;
+          }),
           side: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.focused)) {
-              return const BorderSide(color: primaryAccent, width: 2);
+              return const BorderSide(color: Colors.white, width: 2);
             }
             return const BorderSide(color: borderSubtle);
           }),
         ),
+      ),
+      listTileTheme: ListTileThemeData(
+        selectedTileColor: primary.withValues(alpha: 0.22),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
       textTheme: const TextTheme(
         headlineLarge: TextStyle(

@@ -6,6 +6,7 @@ import '../../providers/tv_state_provider.dart';
 import '../../services/parental_lock_service.dart';
 import '../../ui/theme.dart';
 import 'cached_logo_image.dart';
+import 'tv_focusable.dart';
 
 class EpgGridView extends StatefulWidget {
   final TvStateProvider tvState;
@@ -363,10 +364,22 @@ class _EpgGridViewState extends State<EpgGridView> {
                 child: Row(
                   children: [
                     // Channel Header Cell
-                    InkWell(
+                    TvFocusable(
+                      autofocus:
+                          isSelected ||
+                          (widget.tvState.selectedChannel == null &&
+                              channelIndex == 0),
+                      borderRadius: BorderRadius.circular(6),
+                      focusBackgroundColor: TvTheme.surfaceFocus,
+                      onFocusChange: (focused) {
+                        if (focused) {
+                          widget.tvState.selectChannel(channel);
+                        }
+                      },
                       onTap: () => widget.tvState.playChannel(channel),
                       child: Container(
                         width: channelColWidth,
+                        height: 64,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         decoration: BoxDecoration(
                           color: isSelected
@@ -499,17 +512,22 @@ class _EpgGridViewState extends State<EpgGridView> {
         final displayStart = matched?.startTime ?? blockStart;
         final displayEnd = matched?.endTime ?? blockEnd;
 
-        return InkWell(
+        return TvFocusable(
+          margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          borderRadius: BorderRadius.circular(6),
+          focusBackgroundColor: TvTheme.primary.withValues(alpha: 0.32),
+          onFocusChange: (focused) {
+            if (focused) {
+              widget.tvState.selectChannel(channel);
+            }
+          },
           onTap: () {
             widget.tvState.selectChannel(channel);
-          },
-          onDoubleTap: () {
             widget.tvState.playChannel(channel);
           },
           child: Container(
             width: blockWidth,
             height: 56,
-            margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
               color: isNow

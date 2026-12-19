@@ -6,6 +6,7 @@ import '../../models/epg_program.dart';
 import '../../providers/tv_state_provider.dart';
 import '../../ui/theme.dart';
 import 'tv_toast.dart';
+import 'tv_focusable.dart';
 
 class EpgDetailPanel extends StatelessWidget {
   final Channel? channel;
@@ -307,60 +308,67 @@ class EpgDetailPanel extends StatelessWidget {
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
                       final prog = upcomingPrograms[index];
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: TvTheme.surfaceElevated.withValues(alpha: 0.7),
+                      return Consumer<TvStateProvider>(
+                        builder: (context, tvState, _) => TvFocusable(
                           borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    timeFormatter.format(prog.startTime),
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: TvTheme.primaryAccent,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    prog.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                          focusBackgroundColor: TvTheme.surfaceFocus,
+                          onTap: () => _showScheduleDialog(
+                            context,
+                            channel!,
+                            prog,
+                            tvState,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
                             ),
-                            Consumer<TvStateProvider>(
-                              builder: (context, tvState, _) => IconButton(
-                                icon: const Icon(
-                                  Icons.alarm_add_rounded,
-                                  color: TvTheme.primaryAccent,
-                                  size: 20,
-                                ),
-                                tooltip: 'Schedule Recording',
-                                onPressed: () => _showScheduleDialog(
-                                  context,
-                                  channel!,
-                                  prog,
-                                  tvState,
-                                ),
+                            decoration: BoxDecoration(
+                              color: TvTheme.surfaceElevated.withValues(
+                                alpha: 0.7,
                               ),
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                          ],
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        timeFormatter.format(prog.startTime),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: TvTheme.primaryAccent,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        prog.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Padding(
+                                  padding: EdgeInsets.all(6),
+                                  child: Icon(
+                                    Icons.alarm_add_rounded,
+                                    color: TvTheme.primaryAccent,
+                                    size: 20,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       );
                     },

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 import 'package:toastification/toastification.dart';
@@ -40,6 +41,13 @@ class TiviPlayerApp extends StatelessWidget {
         title: 'TiviPlayer TV',
         debugShowCheckedModeBanner: false,
         theme: TvTheme.themeData,
+        shortcuts: <ShortcutActivator, Intent>{
+          ...WidgetsApp.defaultShortcuts,
+          const SingleActivator(LogicalKeyboardKey.select):
+              const ActivateIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonA):
+              const ActivateIntent(),
+        },
         home: const TvHomeScreen(),
       ),
     );

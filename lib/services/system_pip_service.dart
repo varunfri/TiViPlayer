@@ -190,4 +190,32 @@ class SystemPipService {
       debugPrint('[SystemPipService] setKeepScreenOn error: $e');
     }
   }
+
+  /// Request Android AudioManager media audio focus (needed for libmpv/media_kit playback)
+  static Future<bool> requestAudioFocus() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return true;
+    }
+    try {
+      final bool? granted = await _channel.invokeMethod<bool>(
+        'requestAudioFocus',
+      );
+      return granted ?? false;
+    } catch (e) {
+      debugPrint('[SystemPipService] requestAudioFocus error: $e');
+      return false;
+    }
+  }
+
+  /// Abandon Android AudioManager media audio focus when playback stops
+  static Future<void> abandonAudioFocus() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod('abandonAudioFocus');
+    } catch (e) {
+      debugPrint('[SystemPipService] abandonAudioFocus error: $e');
+    }
+  }
 }

@@ -3,6 +3,7 @@ import '../../models/channel.dart';
 import '../../providers/tv_state_provider.dart';
 import '../theme.dart';
 import 'cached_logo_image.dart';
+import 'tv_focusable.dart';
 
 class BottomChannelScrollListWidget extends StatefulWidget {
   final TvStateProvider tvState;
@@ -281,9 +282,10 @@ class _BottomChannelScrollListWidgetState
   }) {
     return Padding(
       padding: const EdgeInsets.only(right: 6),
-      child: InkWell(
+      child: TvFocusable(
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
+        focusBackgroundColor: TvTheme.surfaceFocus,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -322,15 +324,15 @@ class _BottomChannelScrollListWidgetState
         ? tvState.currentProgram
         : tvState.getLiveProgramForChannel(channel);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () {
-          tvState.playChannel(channel);
-          tvState.selectChannel(channel);
-        },
-        borderRadius: BorderRadius.circular(10),
-        child: AnimatedContainer(
+    return TvFocusable(
+      autofocus: isPlaying,
+      borderRadius: BorderRadius.circular(10),
+      focusBackgroundColor: TvTheme.surfaceFocus.withValues(alpha: 0.75),
+      onTap: () {
+        tvState.playChannel(channel);
+        tvState.selectChannel(channel);
+      },
+      child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           width: width,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -443,8 +445,9 @@ class _BottomChannelScrollListWidgetState
                   const SizedBox(width: 4),
 
                   // Favorite Star Button
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
+                  InkWell(
+                    canRequestFocus: false,
+                    borderRadius: BorderRadius.circular(8),
                     onTap: () => tvState.toggleFavorite(channel),
                     child: Padding(
                       padding: const EdgeInsets.all(2),
@@ -511,7 +514,6 @@ class _BottomChannelScrollListWidgetState
               ],
             ],
           ),
-        ),
       ),
     );
   }
