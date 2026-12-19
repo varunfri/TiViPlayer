@@ -39,80 +39,92 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _createDB,
-      onOpen: (db) async {
-        try {
-          await db.execute('ALTER TABLE channels ADD COLUMN drm_type TEXT;');
-        } catch (_) {}
-        try {
-          await db.execute(
-            'ALTER TABLE channels ADD COLUMN drm_license_url TEXT;',
-          );
-        } catch (_) {}
-        try {
-          await db.execute('ALTER TABLE channels ADD COLUMN drm_headers TEXT;');
-        } catch (_) {}
-        try {
-          await db.execute(
-            'ALTER TABLE playlists ADD COLUMN last_epg_sync INTEGER DEFAULT 0;',
-          );
-        } catch (_) {}
-        try {
-          await db.execute('''
-            CREATE TABLE IF NOT EXISTS playback_positions (
-              stream_url TEXT PRIMARY KEY,
-              position_ms INTEGER NOT NULL,
-              duration_ms INTEGER NOT NULL,
-              updated_at INTEGER NOT NULL
-            )
-          ''');
-        } catch (_) {}
-        try {
-          await db.execute('''
-            CREATE TABLE IF NOT EXISTS recordings (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              channel_id INTEGER NOT NULL,
-              channel_name TEXT NOT NULL,
-              channel_logo TEXT,
-              stream_url TEXT NOT NULL,
-              program_title TEXT NOT NULL,
-              program_description TEXT,
-              start_time INTEGER NOT NULL,
-              end_time INTEGER NOT NULL,
-              pre_roll_minutes INTEGER DEFAULT 2,
-              post_roll_minutes INTEGER DEFAULT 5,
-              file_path TEXT NOT NULL,
-              status TEXT NOT NULL,
-              bytes_recorded INTEGER DEFAULT 0,
-              created_at INTEGER NOT NULL,
-              FOREIGN KEY (channel_id) REFERENCES channels (id) ON DELETE CASCADE
-            );
-          ''');
-          await db.execute(
-            'CREATE INDEX IF NOT EXISTS idx_recordings_status ON recordings(status, start_time);',
-          );
-        } catch (_) {}
-        try {
-          await db.execute('''
-            CREATE TABLE IF NOT EXISTS app_settings (
-              key TEXT PRIMARY KEY,
-              value TEXT NOT NULL
-            );
-          ''');
-        } catch (_) {}
-        try {
-          await db.execute(
-            'ALTER TABLE channels ADD COLUMN is_live INTEGER DEFAULT 1;',
-          );
-        } catch (_) {}
-        try {
-          await db.execute(
-            'ALTER TABLE channels ADD COLUMN duration_seconds INTEGER DEFAULT -1;',
-          );
-        } catch (_) {}
-      },
+      onUpgrade: _upgradeDB,
     );
+  }
+
+  Future<void> _ensureColumnExists(
+    Database db,
+    String table,
+    String column,
+    String columnDef,
+  ) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    final exists = cols.any((row) => row['name'] == column);
+    if (!exists) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $column $columnDef;');
+    }
+  }
+
+  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 3) {
+      await _ensureColumnExists(db, 'channels', 'drm_type', 'TEXT');
+      await _ensureColumnExists(db, 'channels', 'drm_license_url', 'TEXT');
+      await _ensureColumnExists(db, 'channels', 'drm_headers', 'TEXT');
+      await _ensureColumnExists(
+        db,
+        'channels',
+        'is_live',
+        'INTEGER DEFAULT 1',
+      );
+      await _ensureColumnExists(
+        db,
+        'channels',
+        'duration_seconds',
+        'INTEGER DEFAULT -1',
+      );
+      await _ensureColumnExists(
+        db,
+        'playlists',
+        'last_epg_sync',
+        'INTEGER DEFAULT 0',
+      );
+      await _createAuxiliaryTables(db);
+    }
+  }
+
+  Future<void> _createAuxiliaryTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS playback_positions (
+        stream_url TEXT PRIMARY KEY,
+        position_ms INTEGER NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS recordings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        channel_id INTEGER NOT NULL,
+        channel_name TEXT NOT NULL,
+        channel_logo TEXT,
+        stream_url TEXT NOT NULL,
+        program_title TEXT NOT NULL,
+        program_description TEXT,
+        start_time INTEGER NOT NULL,
+        end_time INTEGER NOT NULL,
+        pre_roll_minutes INTEGER DEFAULT 2,
+        post_roll_minutes INTEGER DEFAULT 5,
+        file_path TEXT NOT NULL,
+        status TEXT NOT NULL,
+        bytes_recorded INTEGER DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (channel_id) REFERENCES channels (id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_recordings_status ON recordings(status, start_time);',
+    );
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -191,13 +203,8 @@ class DatabaseService {
       'CREATE INDEX idx_epg_timeline ON epg_programs(channel_tvg_id, start_time, end_time);',
     );
 
-    // 5. App Settings & Playback Resume State Table
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS app_settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      )
-    ''');
+    // 5. Auxiliary Tables (Playback Positions, DVR Recordings, App Settings)
+    await _createAuxiliaryTables(db);
   }
 
   // --- PLAYLIST OPERATIONS ---
@@ -220,19 +227,44 @@ class DatabaseService {
 
   Future<void> deletePlaylist(int id) async {
     final db = await database;
-    await db.delete('epg_programs');
-    await db.delete('channels', where: 'playlist_id = ?', whereArgs: [id]);
-    await db.delete(
-      'channel_groups',
-      where: 'playlist_id = ?',
-      whereArgs: [id],
-    );
-    await db.delete('playlists', where: 'id = ?', whereArgs: [id]);
-    await db.delete(
-      'app_settings',
-      where: 'key LIKE ?',
-      whereArgs: ['playlist_${id}_%'],
-    );
+    await db.transaction((txn) async {
+      await txn.delete('channels', where: 'playlist_id = ?', whereArgs: [id]);
+      await txn.delete(
+        'channel_groups',
+        where: 'playlist_id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete('playlists', where: 'id = ?', whereArgs: [id]);
+      await txn.delete(
+        'app_settings',
+        where: 'key LIKE ?',
+        whereArgs: ['playlist_${id}_%'],
+      );
+
+      // Only remove EPG entries no longer referenced by any remaining playlist's channels.
+      final remaining = await txn.rawQuery(
+        'SELECT COUNT(*) as count FROM playlists',
+      );
+      final remainingCount = (remaining.first['count'] as int?) ?? 0;
+      if (remainingCount == 0) {
+        await txn.delete('epg_programs');
+      } else {
+        await txn.rawDelete('''
+          DELETE FROM epg_programs
+          WHERE channel_tvg_id NOT IN (
+            SELECT DISTINCT tvg_id FROM channels
+            WHERE tvg_id IS NOT NULL AND tvg_id != ''
+          )
+          AND LOWER(channel_tvg_id) NOT IN (
+            SELECT DISTINCT LOWER(tvg_id) FROM channels
+            WHERE tvg_id IS NOT NULL AND tvg_id != ''
+          )
+          AND LOWER(channel_tvg_id) NOT IN (
+            SELECT DISTINCT LOWER(name) FROM channels
+          )
+        ''');
+      }
+    });
     final lastPid = await getSetting('last_playlist_id');
     if (lastPid == id.toString()) {
       await deleteSetting('last_playlist_id');
@@ -513,7 +545,7 @@ class DatabaseService {
           'is_hidden': 0,
         });
 
-        // Insert channels in batch
+        // Insert channels in batch (preserving DRM and Live/VOD metadata)
         final batch = txn.batch();
         for (final ch in channels) {
           batch.insert('channels', {
@@ -528,6 +560,11 @@ class DatabaseService {
             'is_hidden': 0,
             'catchup_days': ch.catchupDays,
             'sort_order': ch.sortOrder,
+            'drm_type': ch.drmType,
+            'drm_license_url': ch.drmLicenseUrl,
+            'drm_headers': ch.drmHeaders,
+            'is_live': ch.isLive ? 1 : 0,
+            'duration_seconds': ch.durationSeconds ?? -1,
           });
         }
         await batch.commit(noResult: true);
@@ -601,6 +638,11 @@ class DatabaseService {
             'is_hidden': 0,
             'catchup_days': ch.catchupDays,
             'sort_order': ch.sortOrder,
+            'drm_type': ch.drmType,
+            'drm_license_url': ch.drmLicenseUrl,
+            'drm_headers': ch.drmHeaders,
+            'is_live': ch.isLive ? 1 : 0,
+            'duration_seconds': ch.durationSeconds ?? -1,
           });
           totalInserted++;
         }

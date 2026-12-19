@@ -106,6 +106,9 @@ class _BottomChannelScrollListWidgetState
   @override
   Widget build(BuildContext context) {
     final tvState = widget.tvState;
+    if (tvState.isSelectedPlaylistLocked) {
+      return const SizedBox.shrink();
+    }
     final channels = tvState.channels;
     final groups = tvState.groups;
     final isMobile = MediaQuery.sizeOf(context).shortestSide < 600;

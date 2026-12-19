@@ -193,8 +193,9 @@ All interactive items feature high-contrast visual focus borders (`TvTheme.focus
 | `M`                             | Global  | Toggle Audio Mute / Unmute                                                                                                  |
 | `+` / `=` / `]`             | Global  | Volume Up (+5%)                                                                                                             |
 | `-` / `[`                     | Global  | Volume Down (-5%)                                                                                                           |
-| `F` / `F11`                   | Global  | Toggle Fullscreen (auto-rotates orientation on mobile)                                                                      |
-| `Cmd+F` / `Ctrl+F` / `/`    | Global  | Focus Channel & EPG Search                                                                                                  |
+| `F` / `Cmd+F` / `Win+F` / `F11` | Global | Toggle App Window Fullscreen (desktop) |
+| `T` | Global | Toggle Video / Theater Fullscreen (hides/shows EPG overlay; auto-rotates on mobile) |
+| `/` / `Cmd+S` / `Ctrl+S` | Global | Focus Channel & EPG Search |
 | `C`                             | Global  | Toggle Bottom Channel Drawer / Quick Switcher                                                                               |
 | `G` / `E` / `Tab`           | Global  | Toggle Horizontal EPG Timeline Guide Overlay                                                                                |
 | `V`                             | Global  | Cycle View Mode (Side-by-Side$\rightarrow$ Overlay $\rightarrow$ Fullscreen)                                            |

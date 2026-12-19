@@ -1,0 +1,439 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tv_player_app/models/channel.dart';
+import 'package:tv_player_app/models/epg_program.dart';
+import 'package:tv_player_app/models/playlist.dart';
+import 'package:tv_player_app/providers/tv_state_provider.dart';
+import 'package:tv_player_app/services/database_service.dart';
+import 'package:tv_player_app/services/http_overrides.dart';
+import 'package:tv_player_app/services/playback_classifier.dart';
+import 'package:tv_player_app/services/player_engine_router.dart';
+import 'package:tv_player_app/ui/widgets/epg_grid_view.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Scoped TLS overrides', () {
+    setUp(clearTrustedIptvHosts);
+    tearDown(clearTrustedIptvHosts);
+
+    test('allows local and RFC 1918 private LAN hosts', () {
+      expect(isHostAllowedForSelfSignedCert('localhost'), isTrue);
+      expect(isHostAllowedForSelfSignedCert('127.0.0.1'), isTrue);
+      expect(isHostAllowedForSelfSignedCert('10.0.2.2'), isTrue);
+      expect(isHostAllowedForSelfSignedCert('192.168.1.50'), isTrue);
+      expect(isHostAllowedForSelfSignedCert('172.16.0.10'), isTrue);
+      expect(isHostAllowedForSelfSignedCert('10.20.30.40'), isTrue);
+      expect(isHostAllowedForSelfSignedCert('media.local'), isTrue);
+    });
+
+    test('blocks GitHub and public hosts by default', () {
+      expect(isHostAllowedForSelfSignedCert('github.com'), isFalse);
+      expect(isHostAllowedForSelfSignedCert('api.github.com'), isFalse);
+      expect(
+        isHostAllowedForSelfSignedCert('objects.githubusercontent.com'),
+        isFalse,
+      );
+      expect(isHostAllowedForSelfSignedCert('public-cdn.invalid'), isFalse);
+    });
+
+    test('allows explicitly registered IPTV hosts but never GitHub', () {
+      registerTrustedIptvHost('iptv.test.invalid');
+      expect(isHostAllowedForSelfSignedCert('iptv.test.invalid'), isTrue);
+
+      registerTrustedIptvHost('github.com');
+      registerTrustedIptvHost('api.github.com');
+      expect(isHostAllowedForSelfSignedCert('github.com'), isFalse);
+      expect(isHostAllowedForSelfSignedCert('api.github.com'), isFalse);
+    });
+  });
+
+  group('PlayerEngineRouter', () {
+    test('routes DRM and DASH streams to ExoPlayer on Android auto mode', () {
+      final drmChannel = Channel(
+        playlistId: 1,
+        groupId: 1,
+        channelNumber: 1,
+        name: 'DRM Sports',
+        streamUrl: 'http://localhost:8080/live/101.m3u8',
+        drmType: 'widevine',
+        drmLicenseUrl: 'http://localhost:8080/license',
+      );
+      final dashChannel = Channel(
+        playlistId: 1,
+        groupId: 1,
+        channelNumber: 2,
+        name: 'DASH Live',
+        streamUrl: 'http://localhost:8080/mpd/202.mpd',
+      );
+      final hlsChannel = Channel(
+        playlistId: 1,
+        groupId: 1,
+        channelNumber: 3,
+        name: 'HLS News',
+        streamUrl: 'http://localhost:8080/live/news.m3u8',
+      );
+
+      expect(
+        PlayerEngineRouter.shouldUseAndroidExoPlayer(
+          isAndroid: true,
+          enginePreference: MobilePlayerEngine.auto,
+          channel: drmChannel,
+        ),
+        isTrue,
+      );
+      expect(
+        PlayerEngineRouter.shouldUseAndroidExoPlayer(
+          isAndroid: true,
+          enginePreference: MobilePlayerEngine.auto,
+          channel: dashChannel,
+        ),
+        isTrue,
+      );
+      expect(
+        PlayerEngineRouter.shouldUseAndroidExoPlayer(
+          isAndroid: true,
+          enginePreference: MobilePlayerEngine.auto,
+          channel: hlsChannel,
+        ),
+        isFalse,
+      );
+      expect(
+        PlayerEngineRouter.shouldUseAndroidExoPlayer(
+          isAndroid: false,
+          enginePreference: MobilePlayerEngine.exoPlayer,
+          channel: drmChannel,
+        ),
+        isFalse,
+      );
+    });
+
+    test('categorizes HTTP and DRM playback errors accurately', () {
+      final drmInfo = PlayerEngineRouter.categorizeError(
+        error: 'Widevine CDM unavailable',
+        channel: null,
+        isMacOS: true,
+      );
+      expect(drmInfo.isDrm, isTrue);
+      expect(drmInfo.badge, 'WIDEVINE DRM PROTECTED');
+
+      final notFound = PlayerEngineRouter.categorizeError(
+        error: 'HTTP 404 Not Found',
+        channel: null,
+        isMacOS: false,
+      );
+      expect(notFound.isNoSignal, isTrue);
+      expect(notFound.badge, 'NO SIGNAL (404)');
+    });
+  });
+
+  group('PlaybackClassifier', () {
+    test('formats durations with and without hours', () {
+      expect(
+        PlaybackClassifier.formatDuration(
+          const Duration(minutes: 5, seconds: 7),
+        ),
+        '05:07',
+      );
+      expect(
+        PlaybackClassifier.formatDuration(
+          const Duration(minutes: 5, seconds: 7),
+          referenceDuration: const Duration(hours: 1),
+        ),
+        '00:05:07',
+      );
+      expect(
+        PlaybackClassifier.formatDuration(const Duration(seconds: -5)),
+        '00:00',
+      );
+    });
+  });
+
+  group('DatabaseService data integrity fixes', () {
+    late Directory tempDir;
+
+    setUpAll(() async {
+      tempDir = await Directory.systemTemp.createTemp('tiviplayer_db_test_');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (MethodCall methodCall) async => tempDir.path,
+          );
+    });
+
+    tearDownAll(() async {
+      try {
+        await tempDir.delete(recursive: true);
+      } catch (_) {}
+    });
+
+    test(
+      'saveParsedPlaylistData and replacePlaylistChannels preserve DRM and VOD fields',
+      () async {
+        final db = DatabaseService.instance;
+        final pid = await db.insertPlaylist(
+          Playlist(
+            name: 'Integrity Test Playlist',
+            type: PlaylistType.m3u,
+            url: 'http://localhost:8080/integrity.m3u',
+          ),
+        );
+
+        final drmVodChannel = Channel(
+          playlistId: pid,
+          groupId: 0,
+          channelNumber: 1,
+          name: 'Protected Movie',
+          streamUrl: 'http://localhost:8080/movies/protected.mpd',
+          tvgId: 'protected_movie_1',
+          drmType: 'widevine',
+          drmLicenseUrl: 'http://localhost:8080/widevine/license',
+          drmHeaders: '{"Authorization":"Bearer token123"}',
+          isLive: false,
+          durationSeconds: 5400,
+        );
+
+        await db.saveParsedPlaylistData(
+          playlistId: pid,
+          groupedChannels: {
+            'Movies': [drmVodChannel],
+          },
+        );
+
+        var loaded = await db.getChannels(playlistId: pid);
+        expect(loaded.length, 1);
+        expect(loaded.first.drmType, 'widevine');
+        expect(
+          loaded.first.drmLicenseUrl,
+          'http://localhost:8080/widevine/license',
+        );
+        expect(loaded.first.drmHeaders, '{"Authorization":"Bearer token123"}');
+        expect(loaded.first.isLive, isFalse);
+        expect(loaded.first.isVod, isTrue);
+        expect(loaded.first.durationSeconds, 5400);
+
+        // Verify replacePlaylistChannels preserves the same metadata + favorites
+        await db.toggleFavorite(loaded.first.id!, true);
+        final replacedCount = await db.replacePlaylistChannels(
+          playlistId: pid,
+          groupedChannels: {
+            'Movies': [drmVodChannel],
+          },
+        );
+        expect(replacedCount, 1);
+
+        loaded = await db.getChannels(playlistId: pid);
+        expect(loaded.first.isFavorite, isTrue);
+        expect(loaded.first.drmType, 'widevine');
+        expect(
+          loaded.first.drmLicenseUrl,
+          'http://localhost:8080/widevine/license',
+        );
+        expect(loaded.first.isLive, isFalse);
+        expect(loaded.first.durationSeconds, 5400);
+
+        await db.deletePlaylist(pid);
+      },
+    );
+
+    test(
+      'deletePlaylist preserves EPG programs belonging to other playlists',
+      () async {
+        final db = DatabaseService.instance;
+        final pid1 = await db.insertPlaylist(
+          Playlist(
+            name: 'Playlist One',
+            type: PlaylistType.m3u,
+            url: 'http://localhost:8080/p1.m3u',
+          ),
+        );
+        final pid2 = await db.insertPlaylist(
+          Playlist(
+            name: 'Playlist Two',
+            type: PlaylistType.m3u,
+            url: 'http://localhost:8080/p2.m3u',
+          ),
+        );
+
+        await db.saveParsedPlaylistData(
+          playlistId: pid1,
+          groupedChannels: {
+            'General': [
+              Channel(
+                playlistId: pid1,
+                groupId: 0,
+                channelNumber: 1,
+                name: 'Channel One',
+                streamUrl: 'http://localhost:8080/ch1.m3u8',
+                tvgId: 'epg_ch_1',
+              ),
+            ],
+          },
+        );
+        await db.saveParsedPlaylistData(
+          playlistId: pid2,
+          groupedChannels: {
+            'General': [
+              Channel(
+                playlistId: pid2,
+                groupId: 0,
+                channelNumber: 1,
+                name: 'Channel Two',
+                streamUrl: 'http://localhost:8080/ch2.m3u8',
+                tvgId: 'epg_ch_2',
+              ),
+            ],
+          },
+        );
+
+        final now = DateTime.now();
+        await db.saveEpgPrograms([
+          EpgProgram(
+            channelTvgId: 'epg_ch_1',
+            title: 'Show One',
+            startTime: now.subtract(const Duration(minutes: 10)),
+            endTime: now.add(const Duration(minutes: 50)),
+          ),
+          EpgProgram(
+            channelTvgId: 'epg_ch_2',
+            title: 'Show Two',
+            startTime: now.subtract(const Duration(minutes: 10)),
+            endTime: now.add(const Duration(minutes: 50)),
+          ),
+        ]);
+
+        // Delete Playlist One -> Playlist Two's EPG must survive, Playlist One's EPG removed
+        await db.deletePlaylist(pid1);
+
+        final p1Prog = await db.getCurrentProgram('epg_ch_1');
+        final p2Prog = await db.getCurrentProgram('epg_ch_2');
+        expect(p1Prog, isNull);
+        expect(p2Prog, isNotNull);
+        expect(p2Prog!.title, 'Show Two');
+
+        await db.deletePlaylist(pid2);
+      },
+    );
+
+    testWidgets(
+      'EpgGridView hides channels and EPG timeline when playlist is locked',
+      (WidgetTester tester) async {
+        late int pid;
+        late TvStateProvider tvState;
+
+        await tester.runAsync(() async {
+          final db = DatabaseService.instance;
+          pid = await db.insertPlaylist(
+            Playlist(
+              name: 'Private Channels',
+              type: PlaylistType.m3u,
+              url: 'http://localhost:8080/private.m3u',
+            ),
+          );
+          await db.saveParsedPlaylistData(
+            playlistId: pid,
+            groupedChannels: {
+              'Secret': [
+                Channel(
+                  playlistId: pid,
+                  groupId: 0,
+                  channelNumber: 7,
+                  name: 'Secret Channel HD',
+                  streamUrl: 'http://localhost:8080/secret.m3u8',
+                  tvgId: 'secret_ch_7',
+                ),
+              ],
+            },
+          );
+
+          tvState = TvStateProvider();
+          final playlist = (await db.getPlaylists()).firstWhere(
+            (p) => p.id == pid,
+          );
+          await tvState.switchPlaylist(playlist);
+          tvState.setPlaylistLocked(pid, true);
+
+          expect(tvState.isSelectedPlaylistLocked, isTrue);
+          expect(
+            tvState.getLiveProgramForChannel(tvState.channels.first),
+            isNull,
+          );
+          expect(
+            await tvState.getUpcomingProgramsForChannel(tvState.channels.first),
+            isEmpty,
+          );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: EpgGridView(tvState: tvState)),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('"Private Channels" is Locked'), findsOneWidget);
+        expect(find.text('Unlock Playlist'), findsOneWidget);
+        expect(find.text('Secret Channel HD'), findsNothing);
+        expect(find.text('CHANNEL'), findsNothing);
+
+        // Unlocking the playlist restores the EPG guide
+        tvState.markPlaylistUnlocked(pid);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: EpgGridView(tvState: tvState)),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('"Private Channels" is Locked'), findsNothing);
+        expect(find.text('Secret Channel HD'), findsWidgets);
+
+        await tester.runAsync(() async {
+          await DatabaseService.instance.deletePlaylist(pid);
+        });
+        await tester.pump(const Duration(seconds: 11));
+        await tester.pumpWidget(const SizedBox.shrink());
+        tvState.dispose();
+      },
+    );
+  });
+
+  group('TvStateProvider refreshPlaylist URL guards', () {
+    test(
+      'handles built-in demo and memory:// playlists without network call',
+      () async {
+        final tvState = TvStateProvider();
+
+        final demoPlaylist = Playlist(
+          id: 901,
+          name: 'Demo Public TV',
+          type: PlaylistType.m3u,
+          url: 'https://demo-iptv.internal/playlist.m3u',
+        );
+        final demoCount = await tvState.refreshPlaylist(demoPlaylist);
+        expect(demoCount, 0);
+
+        final memoryPlaylist = Playlist(
+          id: 902,
+          name: 'Imported Playlist',
+          type: PlaylistType.m3u,
+          url: 'memory://playlist.m3u',
+        );
+        await expectLater(
+          () => tvState.refreshPlaylist(memoryPlaylist),
+          throwsA(
+            isA<Exception>().having(
+              (e) => e.toString(),
+              'message',
+              contains('In-memory local playlists cannot be re-fetched'),
+            ),
+          ),
+        );
+
+        tvState.dispose();
+      },
+    );
+  });
+}

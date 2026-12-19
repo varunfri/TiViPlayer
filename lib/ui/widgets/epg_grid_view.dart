@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../models/channel.dart';
 import '../../models/epg_program.dart';
 import '../../providers/tv_state_provider.dart';
+import '../../services/parental_lock_service.dart';
 import '../../ui/theme.dart';
 import 'cached_logo_image.dart';
 
@@ -95,6 +96,72 @@ class _EpgGridViewState extends State<EpgGridView> {
 
   @override
   Widget build(BuildContext context) {
+    final selectedPlaylist = widget.tvState.selectedPlaylist;
+    if (selectedPlaylist != null &&
+        widget.tvState.isPlaylistCurrentlyLocked(selectedPlaylist.id)) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: Colors.amberAccent.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.lock_rounded,
+                  size: 30,
+                  color: Colors.amberAccent,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                '"${selectedPlaylist.name}" is Locked',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Authenticate with biometrics or your Parental PIN to view the EPG guide.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: TvTheme.textMuted),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: TvTheme.primary,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                onPressed: () async {
+                  final ok = await ParentalLockService.promptUnlock(
+                    context,
+                    widget.tvState,
+                    title: selectedPlaylist.name,
+                  );
+                  if (ok && selectedPlaylist.id != null) {
+                    widget.tvState.markPlaylistUnlocked(selectedPlaylist.id!);
+                  }
+                },
+                icon: const Icon(Icons.lock_open_rounded, size: 18),
+                label: const Text('Unlock Playlist'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final channels = widget.tvState.channels;
     final timeFormatter = DateFormat('hh:mm a');
 

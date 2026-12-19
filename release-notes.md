@@ -14,4 +14,11 @@
 - **Parental Control**: Lock playlists with device biometrics (`local_auth`) or a 4-digit PIN.
 - **YouTube-Style PiP & Borderless Desktop PiP**: In-app floating mini-player + optional Background PiP (over other apps) in Settings, and automatic title-bar hiding in Desktop PiP mode.
 - **In-App Updates & Beta Channel**: Download and install APK/DMG releases directly inside the app with formatted Markdown release notes, cached installer reuse on install retry/permission prompt, and an **Enable Beta Updates** toggle in Settings.
-- **Android TV Adaptive UI & Movable PiP**: Detects Android TV (`android.software.leanback`) via `device_info_plus` to keep landscape 10-foot 3-column TV layout, adds movable drag-and-snap in-app PiP on desktop and mobile, and updates desktop shortcuts (`Cmd/Win+F` fullscreen, `Cmd/Win+S` search).
+- **Android TV Adaptive UI & Movable PiP**: Detects Android TV (`android.software.leanback`) via `device_info_plus` to keep landscape 10-foot 3-column TV layout and adds movable drag-and-snap in-app PiP on desktop and mobile.
+
+### Keyboard Shortcuts, Parental Lock & Reliability Fixes
+- **Updated Desktop Shortcuts**: `F`, `Cmd+F`, `Win+F`, `Ctrl+F`, and `F11` now toggle **App Window Fullscreen** on desktop (automatically exiting Desktop PiP if active), while `T` toggles **Video / Theater Fullscreen** and `/` or `Cmd/Win+S` opens search.
+- **Locked Playlist Protection in EPG Guide**: Fixed a critical privacy bug where locked playlists could appear in the EPG Guide. Locked playlists are now hidden across the **EPG Grid**, **EPG Detail Panel**, category bars, and bottom channel list, with EPG queries and playback blocked until unlocked via biometrics or PIN.
+- **Scoped TLS Certificate Validation**: Replaced global self-signed certificate bypass with scoped validation that allows self-signed certificates only for private/LAN and configured IPTV/EPG hosts while enforcing strict TLS verification on GitHub updates and public HTTPS endpoints.
+- **Playlist, DRM & EPG Data Integrity**: Preserves DRM keys/schemes and Live/VOD metadata when saving or refreshing playlists, prevents deleting one playlist from wiping EPG data shared by remaining playlists, and guards local or demo playlists during refresh.
+- **Cleaner Playback Architecture & Test Suite**: Extracted dedicated playback classification and Android ExoPlayer/`libmpv` routing logic with expanded unit and widget test coverage for core reliability, keyboard shortcuts, and parental lock enforcement.

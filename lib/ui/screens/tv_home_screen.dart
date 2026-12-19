@@ -3,6 +3,7 @@ import '../../services/app_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:window_manager/window_manager.dart';
 import '../../models/channel.dart';
 import '../../models/playlist.dart';
 import '../../providers/tv_state_provider.dart';
@@ -132,6 +133,22 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       _enterFullscreenLandscape(tvState);
     } else {
       _exitFullscreenPortrait(tvState);
+    }
+  }
+
+  Future<void> _toggleWindowFullscreen(TvStateProvider tvState) async {
+    if (!AppPlatform.isDesktop) {
+      _toggleFullscreenOrientation(tvState);
+      return;
+    }
+    if (tvState.isDesktopPip) {
+      await tvState.exitDesktopPip();
+    }
+    try {
+      final isFullScreen = await windowManager.isFullScreen();
+      await windowManager.setFullScreen(!isFullScreen);
+    } catch (e) {
+      debugPrint('[TvHomeScreen] Window fullscreen toggle failed: $e');
     }
   }
 
@@ -340,9 +357,24 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       return true;
     }
 
-    // 6. FULLSCREEN TOGGLE (F, Cmd+F / Win+F / Ctrl+F, or F11)
-    if (key == LogicalKeyboardKey.keyF || key == LogicalKeyboardKey.f11) {
-      _toggleFullscreenOrientation(tvState);
+    // 6. APP WINDOW FULLSCREEN TOGGLE (F, Cmd+F / Win+F / Ctrl+F, or F11)
+    if ((key == LogicalKeyboardKey.keyF &&
+            !HardwareKeyboard.instance.isAltPressed) ||
+        key == LogicalKeyboardKey.f11) {
+      if (event is KeyDownEvent) {
+        _toggleWindowFullscreen(tvState);
+      }
+      return true;
+    }
+
+    // 6.1 VIDEO / THEATER FULLSCREEN TOGGLE (T)
+    if (key == LogicalKeyboardKey.keyT &&
+        !HardwareKeyboard.instance.isMetaPressed &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed) {
+      if (event is KeyDownEvent) {
+        _toggleFullscreenOrientation(tvState);
+      }
       return true;
     }
 
@@ -521,6 +553,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         key == LogicalKeyboardKey.keyM ||
         key == LogicalKeyboardKey.keyF ||
         key == LogicalKeyboardKey.f11 ||
+        key == LogicalKeyboardKey.keyT ||
         key == LogicalKeyboardKey.keyC ||
         key == LogicalKeyboardKey.keyG ||
         key == LogicalKeyboardKey.keyE ||
@@ -1425,11 +1458,21 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                                           // EPG Details & Schedule
                                           Expanded(
                                             child: EpgDetailPanel(
-                                              channel: tvState.selectedChannel,
+                                              channel:
+                                                  tvState
+                                                      .isSelectedPlaylistLocked
+                                                  ? null
+                                                  : tvState.selectedChannel,
                                               currentProgram:
-                                                  tvState.currentProgram,
+                                                  tvState
+                                                      .isSelectedPlaylistLocked
+                                                  ? null
+                                                  : tvState.currentProgram,
                                               upcomingPrograms:
-                                                  tvState.upcomingPrograms,
+                                                  tvState
+                                                      .isSelectedPlaylistLocked
+                                                  ? const []
+                                                  : tvState.upcomingPrograms,
                                               onToggleFavorite: () {
                                                 if (tvState.selectedChannel !=
                                                     null) {
@@ -1474,9 +1517,17 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                               // Col 3: EPG Details & Schedule
                               Expanded(
                                 child: EpgDetailPanel(
-                                  channel: tvState.selectedChannel,
-                                  currentProgram: tvState.currentProgram,
-                                  upcomingPrograms: tvState.upcomingPrograms,
+                                  channel: tvState.isSelectedPlaylistLocked
+                                      ? null
+                                      : tvState.selectedChannel,
+                                  currentProgram:
+                                      tvState.isSelectedPlaylistLocked
+                                      ? null
+                                      : tvState.currentProgram,
+                                  upcomingPrograms:
+                                      tvState.isSelectedPlaylistLocked
+                                      ? const []
+                                      : tvState.upcomingPrograms,
                                   onToggleFavorite: () {
                                     if (tvState.selectedChannel != null) {
                                       tvState.toggleFavorite(
@@ -2575,7 +2626,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
 
           // Fullscreen Toggle button
           IconButton(
-            tooltip: 'Fullscreen (F)',
+            tooltip: 'Video Fullscreen (T)',
             icon: const Icon(
               Icons.fullscreen_rounded,
               color: Colors.white,
@@ -2593,6 +2644,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     TvStateProvider tvState, {
     double width = 210,
   }) {
+    if (tvState.isSelectedPlaylistLocked) {
+      return SizedBox(width: width);
+    }
     return SizedBox(
       width: width,
       child: Column(
@@ -2679,7 +2733,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     BuildContext context,
     TvStateProvider tvState,
   ) {
-    if (tvState.groups.isEmpty) return const SizedBox.shrink();
+    if (tvState.isSelectedPlaylistLocked || tvState.groups.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     return Container(
       height: 48,

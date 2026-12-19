@@ -20,6 +20,8 @@ import '../services/desktop_pip_service.dart';
 import '../services/app_platform.dart';
 import '../services/app_update_service.dart';
 import '../services/device_volume_service.dart';
+import '../services/http_overrides.dart';
+import '../services/playback_classifier.dart';
 
 enum TvViewMode { quickOverlay, epgGrid, bottomScrollList }
 
@@ -133,18 +135,10 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   static String formatDuration(Duration d, {Duration? referenceDuration}) {
-    if (d.isNegative) return '00:00';
-    final hours = d.inHours;
-    final minutes = d.inMinutes.remainder(60);
-    final seconds = d.inSeconds.remainder(60);
-    final showHours =
-        hours > 0 ||
-        (referenceDuration != null && referenceDuration.inHours > 0);
-    if (showHours) {
-      return '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-    } else {
-      return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-    }
+    return PlaybackClassifier.formatDuration(
+      d,
+      referenceDuration: referenceDuration,
+    );
   }
 
   String get formattedPlaybackPosition =>
@@ -161,53 +155,18 @@ class TvStateProvider extends ChangeNotifier {
   bool? _manifestIsVod;
   bool? get manifestIsVod => _manifestIsVod;
 
-  bool get isVodStream {
-    if (_manifestIsVod != null) return _manifestIsVod!;
-    // Live HLS sliding windows often report 10s-300s durations while buffering;
-    // only treat an unprobed stream as VOD by duration alone if >= 10 minutes.
-    if (_playbackDuration >= const Duration(minutes: 10)) return true;
-
-    final ch = _activePlayingChannel ?? _selectedChannel;
-    if (ch != null) {
-      if (ch.isVod) return true;
-      final grp = (ch.groupName ?? '').toLowerCase();
-      final name = ch.name.toLowerCase();
-      final url = ch.streamUrl.toLowerCase();
-      final path = (Uri.tryParse(url)?.path ?? url).toLowerCase();
-      if (grp.contains('vod') ||
-          grp.contains('movie') ||
-          grp.contains('series') ||
-          grp.contains('cinema') ||
-          grp.contains('films')) {
-        return true;
-      }
-      if (name.contains('vod') ||
-          path.contains('/movie/') ||
-          path.contains('/series/') ||
-          path.contains('/vod/') ||
-          path.endsWith('.mp4') ||
-          path.endsWith('.mkv') ||
-          path.endsWith('.avi') ||
-          path.endsWith('.mov') ||
-          path.endsWith('.m4v') ||
-          path.endsWith('.webm')) {
-        return true;
-      }
-    }
-
-    final pl = _selectedPlaylist;
-    if (pl != null) {
-      final plName = pl.name.toLowerCase();
-      final plUrl = pl.url.toLowerCase();
-      if (plName.contains('vod') || plUrl.contains('vod')) {
-        return true;
-      }
-    }
-
-    return false;
-  }
+  bool get isVodStream => PlaybackClassifier.isVodStream(
+    manifestIsVod: _manifestIsVod,
+    playbackDuration: _playbackDuration,
+    channel: _activePlayingChannel ?? _selectedChannel,
+    playlist: _selectedPlaylist,
+  );
 
   EpgProgram? getLiveProgramForChannel(Channel channel) {
+    if (isPlaylistCurrentlyLocked(channel.playlistId) ||
+        isSelectedPlaylistLocked) {
+      return null;
+    }
     if (_liveProgramsMap.isEmpty) return null;
     final tvgId = channel.tvgId?.trim().toLowerCase();
     if (tvgId != null &&
@@ -227,6 +186,10 @@ class TvStateProvider extends ChangeNotifier {
     Channel channel, {
     int limit = 8,
   }) async {
+    if (isPlaylistCurrentlyLocked(channel.playlistId) ||
+        isSelectedPlaylistLocked) {
+      return const [];
+    }
     final primaryKey =
         (channel.tvgId != null && channel.tvgId!.trim().isNotEmpty)
         ? channel.tvgId!.trim()
@@ -300,6 +263,9 @@ class TvStateProvider extends ChangeNotifier {
   bool isPlaylistCurrentlyLocked(int? playlistId) =>
       isPlaylistLocked(playlistId) &&
       !_sessionUnlockedPlaylistIds.contains(playlistId);
+
+  bool get isSelectedPlaylistLocked =>
+      isPlaylistCurrentlyLocked(_selectedPlaylist?.id);
 
   bool verifyParentalPin(String pin) =>
       _parentalPin != null && _parentalPin == pin;
@@ -863,6 +829,9 @@ class TvStateProvider extends ChangeNotifier {
       _sessionUnlockedPlaylistIds.remove(playlistId);
       if (_selectedPlaylist?.id == playlistId) {
         _isPlaying = false;
+        _currentProgram = null;
+        _upcomingPrograms = [];
+        _showBottomChannelList = false;
       }
     } else {
       _lockedPlaylistIds.remove(playlistId);
@@ -876,6 +845,9 @@ class TvStateProvider extends ChangeNotifier {
 
   void markPlaylistUnlocked(int playlistId) {
     _sessionUnlockedPlaylistIds.add(playlistId);
+    if (_selectedPlaylist?.id == playlistId && _selectedChannel != null) {
+      _loadEpgForSelectedChannel();
+    }
     notifyListeners();
   }
 
@@ -883,6 +855,9 @@ class TvStateProvider extends ChangeNotifier {
     _sessionUnlockedPlaylistIds.clear();
     if (isPlaylistCurrentlyLocked(_selectedPlaylist?.id)) {
       _isPlaying = false;
+      _currentProgram = null;
+      _upcomingPrograms = [];
+      _showBottomChannelList = false;
     }
     notifyListeners();
   }
@@ -1051,6 +1026,10 @@ class TvStateProvider extends ChangeNotifier {
       }
 
       _playlists = await _db.getPlaylists();
+      for (final p in _playlists) {
+        registerTrustedIptvUrl(p.url);
+        registerTrustedIptvUrl(p.epgUrl);
+      }
 
       if (_playlists.isEmpty) {
         // Automatically scaffold with rich demo channels on first run
@@ -1162,6 +1141,8 @@ class TvStateProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      registerTrustedIptvUrl(url);
+      registerTrustedIptvUrl(customEpgUrl);
       final bundle = await PlaylistParser.parseM3uBundleFromUrl(url);
       final effectiveEpgUrl =
           (customEpgUrl != null && customEpgUrl.trim().isNotEmpty)
@@ -1242,6 +1223,7 @@ class TvStateProvider extends ChangeNotifier {
 
   Future<int> syncEpgForPlaylist(int playlistId, String epgUrlOrPath) async {
     try {
+      registerTrustedIptvUrl(epgUrlOrPath);
       final result = await EpgParser.fetchAndParseEpgWithResult(epgUrlOrPath);
       final programs = result.programs;
       if (programs.isNotEmpty) {
@@ -1356,6 +1338,7 @@ class TvStateProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      registerTrustedIptvUrl(serverUrl);
       final xtream = XtreamService(
         serverUrl: serverUrl,
         username: username,
@@ -1412,12 +1395,17 @@ class TvStateProvider extends ChangeNotifier {
       Map<String, List<Channel>> grouped;
       String? discoveredEpgUrl;
 
+      registerTrustedIptvUrl(playlist.url);
+      registerTrustedIptvUrl(playlist.epgUrl);
+
       switch (playlist.type) {
         case PlaylistType.m3u:
-          if (playlist.url == 'demo://builtin') {
+          if (playlist.url == 'demo://builtin' ||
+              playlist.url == 'https://demo-iptv.internal/playlist.m3u') {
             return _channels.length;
           }
-          if (playlist.url.startsWith('local://')) {
+          if (playlist.url.startsWith('local://') ||
+              playlist.url.startsWith('memory://')) {
             throw Exception(
               'In-memory local playlists cannot be re-fetched automatically. Please re-import the file.',
             );
@@ -1752,7 +1740,10 @@ class TvStateProvider extends ChangeNotifier {
         // 5. Fallback to first channel in list
         _selectedChannel = targetChannel ?? _channels.first;
 
-        if (isInitialResume || _activePlayingChannel == null) {
+        if (isSelectedPlaylistLocked) {
+          _currentProgram = null;
+          _upcomingPrograms = [];
+        } else if (isInitialResume || _activePlayingChannel == null) {
           playChannel(_selectedChannel!, saveState: true);
         } else {
           await _loadEpgForSelectedChannel();
@@ -1877,6 +1868,10 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   void playChannel(Channel channel, {bool saveState = true}) {
+    if (isPlaylistCurrentlyLocked(channel.playlistId)) return;
+    registerTrustedIptvUrl(channel.streamUrl);
+    registerTrustedIptvUrl(channel.drmLicenseUrl);
+    registerTrustedIptvUrl(channel.logoUrl);
     _selectedChannel = channel;
     _activePlayingChannel = channel;
     _manifestIsVod = null;
@@ -1893,6 +1888,7 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   void playNextChannel() {
+    if (isSelectedPlaylistLocked) return;
     if (_channels.isEmpty || _activePlayingChannel == null) return;
     final currentIndex = _channels.indexWhere(
       (c) => c.id == _activePlayingChannel!.id,
@@ -1905,6 +1901,7 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   void playPreviousChannel() {
+    if (isSelectedPlaylistLocked) return;
     if (_channels.isEmpty || _activePlayingChannel == null) return;
     final currentIndex = _channels.indexWhere(
       (c) => c.id == _activePlayingChannel!.id,

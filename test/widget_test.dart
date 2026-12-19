@@ -547,6 +547,28 @@ live1051.ts
   testWidgets('TvHomeScreen handles keyboard shortcuts without double-firing', (
     WidgetTester tester,
   ) async {
+    bool mockWindowFullScreen = false;
+    final setFullScreenCalls = <bool>[];
+    const windowManagerChannel = MethodChannel('window_manager');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(windowManagerChannel, (call) async {
+          if (call.method == 'isFullScreen') {
+            return mockWindowFullScreen;
+          }
+          if (call.method == 'setFullScreen') {
+            final args = call.arguments as Map<dynamic, dynamic>?;
+            final next = args?['isFullScreen'] as bool? ?? false;
+            mockWindowFullScreen = next;
+            setFullScreenCalls.add(next);
+            return null;
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(windowManagerChannel, null);
+    });
+
     final tvState = TvStateProvider();
     await tester.pumpWidget(
       MultiProvider(
@@ -570,11 +592,39 @@ live1051.ts
     await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
     expect(tvState.showBottomChannelList, !initialDrawer);
 
+    // Verify T toggles in-app video/theater fullscreen (EPG overlay) without touching OS window fullscreen
+    final initialOverlay = tvState.isEpgOverlayVisible;
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+    await tester.pump();
+    expect(tvState.isEpgOverlayVisible, !initialOverlay);
+    expect(setFullScreenCalls, isEmpty);
+
+    // Verify F toggles app window fullscreen without toggling EPG overlay
+    final overlayBeforeF = tvState.isEpgOverlayVisible;
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.pump();
+    expect(tvState.isEpgOverlayVisible, overlayBeforeF);
+    expect(setFullScreenCalls, [true]);
+
+    // Verify Cmd+F / Win+F (Meta+F) toggles app window fullscreen back off
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pump();
+    expect(tvState.isEpgOverlayVisible, overlayBeforeF);
+    expect(setFullScreenCalls, [true, false]);
+
+    // Verify F11 toggles app window fullscreen on
+    await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+    await tester.pump();
+    expect(tvState.isEpgOverlayVisible, overlayBeforeF);
+    expect(setFullScreenCalls, [true, false, true]);
+
     // Advance past sqflite internal transaction timeout timers
     await tester.pump(const Duration(seconds: 11));
     await tester.pumpWidget(const SizedBox());
     tvState.dispose();
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.macOS, TargetPlatform.windows}));
 
   test(
     'HlsManifestProber fast-paths direct media files (.mp4/.mkv) directly as VOD',

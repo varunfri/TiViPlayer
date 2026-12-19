@@ -21,6 +21,7 @@ import 'tv_toast.dart';
 import 'cached_logo_image.dart';
 import 'shaka_player/shaka_player_view.dart';
 import '../../services/hls_manifest_prober.dart';
+import '../../services/player_engine_router.dart';
 
 class VideoPlayerWidget extends StatefulWidget {
   final Channel? channel;
@@ -96,25 +97,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   MobilePlayerEngine? _lastMobileEngine;
   Duration? _pendingResumePosition;
 
-  bool get _useAndroidExoPlayer {
-    if (!AppPlatform.isAndroid) return false;
-    final tvState = context.read<TvStateProvider>();
-    if (tvState.mobilePlayerEngine == MobilePlayerEngine.exoPlayer) return true;
-    if (tvState.mobilePlayerEngine == MobilePlayerEngine.libmpv) return false;
-    // Smart Auto-Routing: route DRM (Widevine/ClearKey) & DASH/ISM to ExoPlayer
-    final ch = widget.channel;
-    if (ch == null) return false;
-    if (ch.hasDrm) return true;
-    final url = ch.streamUrl.toLowerCase();
-    final path = (Uri.tryParse(url)?.path ?? url).toLowerCase();
-    if (path.endsWith('.mpd') ||
-        path.contains('/dash') ||
-        path.contains('/mpd/') ||
-        path.endsWith('.ism')) {
-      return true;
-    }
-    return false;
-  }
+  bool get _useAndroidExoPlayer => PlayerEngineRouter.shouldUseAndroidExoPlayer(
+    isAndroid: AppPlatform.isAndroid,
+    enginePreference: context.read<TvStateProvider>().mobilePlayerEngine,
+    channel: widget.channel,
+  );
 
   @override
   void initState() {
@@ -1252,157 +1239,18 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     super.dispose();
   }
 
-  Map<String, dynamic> _categorizeError(String error, Channel? channel) {
-    final lower = error.toLowerCase();
-    final bool isDrmStream =
-        channel?.hasDrm == true ||
-        lower.contains('drm') ||
-        lower.contains('widevine') ||
-        lower.contains('playready') ||
-        lower.contains('clearkey') ||
-        lower.contains('fairplay') ||
-        (channel?.streamUrl.contains('/mpd') == true &&
-            (lower.contains('404') ||
-                lower.contains('mediacodec') ||
-                lower.contains('playback failure') ||
-                lower.contains('source error') ||
-                lower.contains('failed to initialize')));
-
-    if (isDrmStream) {
-      return {
-        'icon': Icons.security_rounded,
-        'color': const Color(0xFF06B6D4), // Vibrant Electric Cyan
-        'glowColor': const Color(0xFF00E5FF),
-        'badge': 'WIDEVINE DRM PROTECTED',
-        'title': 'DRM Encrypted Broadcast',
-        'desc': AppPlatform.isMacOS
-            ? 'Channel #${channel?.channelNumber ?? ""} (${channel?.name ?? ""}) requires Google Widevine CDM. macOS libmpv does not bundle Widevine; click below to launch in Chrome/Edge with hardware DRM or use an external player.'
-            : 'Channel #${channel?.channelNumber ?? ""} (${channel?.name ?? ""}) requires hardware DRM decryption. Native hardware pipeline initializing.',
-        'isDrm': true,
-        'isNoSignal': false,
-      };
-    }
-
-    if (lower.contains('500') ||
-        lower.contains('internal server error') ||
-        lower.contains('target vector')) {
-      return {
-        'icon': Icons.dns_rounded,
-        'color': const Color(0xFFEF4444), // Crimson
-        'glowColor': const Color(0xFFF87171),
-        'badge': 'HTTP 500 SERVER ERROR',
-        'title': 'Upstream Ingest Server Error',
-        'desc':
-            'The stream proxy or broadcaster server returned an internal 500 error while parsing upstream target streams.',
-        'isDrm': false,
-        'isNoSignal': false,
-      };
-    }
-
-    if (lower.contains('502') ||
-        lower.contains('503') ||
-        lower.contains('bad gateway') ||
-        lower.contains('service unavailable') ||
-        lower.contains('host offline')) {
-      return {
-        'icon': Icons.cloud_sync_rounded,
-        'color': const Color(0xFFF59E0B), // Amber
-        'glowColor': const Color(0xFFFBBF24),
-        'badge': 'HTTP 503 SERVICE UNAVAILABLE',
-        'title': 'Transponder Warming Up',
-        'desc':
-            'The remote streaming host is warming up upstream sessions or temporarily unreachable. Automatic retry in progress...',
-        'isDrm': false,
-        'isNoSignal': false,
-      };
-    }
-
-    if (lower.contains('403') ||
-        lower.contains('forbidden') ||
-        lower.contains('access denied')) {
-      return {
-        'icon': Icons.block_rounded,
-        'color': const Color(0xFFF97316), // Orange
-        'glowColor': const Color(0xFFFB923C),
-        'badge': 'HTTP 403 FORBIDDEN',
-        'title': 'Access Forbidden / Token Expired',
-        'desc':
-            'The broadcast CDN server rejected this session. The streaming token, key signature, or user-agent has expired.',
-        'isDrm': false,
-        'isNoSignal': false,
-      };
-    }
-
-    if (lower.contains('404') || lower.contains('not found')) {
-      return {
-        'icon': Icons.satellite_alt_rounded,
-        'color': const Color(0xFFEF4444), // Crimson
-        'glowColor': const Color(0xFFF87171),
-        'badge': 'NO SIGNAL (404)',
-        'title': 'Signal Lost / Feed Offline',
-        'desc':
-            'The streaming transponder returned 404 Not Found. This channel feed is temporarily offline or relocated.',
-        'isDrm': false,
-        'isNoSignal': true,
-      };
-    }
-
-    if (lower.contains('codec') ||
-        lower.contains('unsupported') ||
-        lower.contains('format') ||
-        lower.contains('demux')) {
-      return {
-        'icon': Icons.video_file_rounded,
-        'color': const Color(0xFFA855F7), // Purple
-        'glowColor': const Color(0xFFC084FC),
-        'badge': 'FORMAT UNSUPPORTED',
-        'title': 'Incompatible Stream Codec',
-        'desc':
-            'The audio/video container or encoding profile is not supported by the platform AV demuxer.',
-        'isDrm': false,
-        'isNoSignal': false,
-      };
-    }
-
-    if (lower.contains('timeout') ||
-        lower.contains('timed out') ||
-        lower.contains('connection refused') ||
-        lower.contains('socket') ||
-        lower.contains('failed to open')) {
-      return {
-        'icon': Icons.satellite_alt_rounded,
-        'color': const Color(0xFFEF4444), // Crimson
-        'glowColor': const Color(0xFFF87171),
-        'badge': 'NO SIGNAL',
-        'title': 'No Broadcast Signal',
-        'desc':
-            'No broadcast signal received from the transponder. Checking alternative stream feeds or re-establishing connection.',
-        'isDrm': false,
-        'isNoSignal': true,
-      };
-    }
-
-    return {
-      'icon': Icons.tv_off_rounded,
-      'color': const Color(0xFFEF4444),
-      'glowColor': const Color(0xFFF87171),
-      'badge': 'NO SIGNAL',
-      'title': 'Playback Interrupted',
-      'desc':
-          'Unable to receive broadcast packets. Check your network connection or zap to an alternate channel.',
-      'isDrm': false,
-      'isNoSignal': true,
-    };
-  }
-
   Widget _buildErrorView(BuildContext context, BoxConstraints constraints) {
     final tvState = context.read<TvStateProvider>();
     final channel = widget.channel;
-    final errorInfo = _categorizeError(_errorMessage ?? '', channel);
-    final Color accentColor = errorInfo['color'] as Color;
-    final Color glowColor = (errorInfo['glowColor'] as Color?) ?? accentColor;
-    final bool isDrm = errorInfo['isDrm'] == true;
-    final bool isNoSignal = errorInfo['isNoSignal'] == true;
+    final errorInfo = PlayerEngineRouter.categorizeError(
+      error: _errorMessage ?? '',
+      channel: channel,
+      isMacOS: AppPlatform.isMacOS,
+    );
+    final Color accentColor = errorInfo.color;
+    final Color glowColor = errorInfo.glowColor;
+    final bool isDrm = errorInfo.isDrm;
+    final bool isNoSignal = errorInfo.isNoSignal;
 
     final double width = constraints.maxWidth;
     final double height = constraints.maxHeight;
@@ -1448,14 +1296,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                   ),
                   const SizedBox(width: 6),
                   Icon(
-                    errorInfo['icon'] as IconData,
+                    errorInfo.icon,
                     size: 13,
                     color: accentColor,
                   ),
                   const SizedBox(width: 5),
                   Flexible(
                     child: Text(
-                      errorInfo['badge'] as String,
+                      errorInfo.badge,
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
@@ -1639,14 +1487,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      errorInfo['icon'] as IconData,
+                      errorInfo.icon,
                       size: 22,
                       color: accentColor,
                     ),
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    errorInfo['title'] as String,
+                    errorInfo.title,
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1660,7 +1508,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                   Text(
                     _isAutoRetrying
                         ? 'Reconnecting in ${_autoRetryCountdown}s (${_retryCount + 1}/3)...'
-                        : (errorInfo['desc'] as String),
+                        : errorInfo.description,
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -1913,7 +1761,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  errorInfo['badge'] as String,
+                                  errorInfo.badge,
                                   style: TextStyle(
                                     fontSize: isCompact ? 10.5 : 12,
                                     fontWeight: FontWeight.w800,
@@ -1979,7 +1827,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                           ],
                         ),
                         child: Icon(
-                          errorInfo['icon'] as IconData,
+                          errorInfo.icon,
                           size: isCompact ? 30 : 38,
                           color: accentColor,
                         ),
@@ -2036,7 +1884,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
                       // D. Primary Title
                       Text(
-                        errorInfo['title'] as String,
+                        errorInfo.title,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: isCompact ? 16 : 20,
@@ -2049,7 +1897,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
                       // E. Informative Description
                       Text(
-                        errorInfo['desc'] as String,
+                        errorInfo.description,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: isCompact ? 12 : 13.5,
