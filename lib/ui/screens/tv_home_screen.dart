@@ -105,6 +105,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   }
 
   Future<void> _enterFullscreenLandscape(TvStateProvider tvState) async {
+    if (tvState.isEpgOverlayVisible) {
+      tvState.toggleEpgOverlay();
+    }
     if (AppPlatform.isHandheldMobile) {
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.landscapeLeft,
@@ -112,20 +115,17 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       ]);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
-    if (tvState.isEpgOverlayVisible) {
-      tvState.toggleEpgOverlay();
-    }
   }
 
   Future<void> _exitFullscreenPortrait(TvStateProvider tvState) async {
+    if (!tvState.isEpgOverlayVisible) {
+      tvState.toggleEpgOverlay();
+    }
     if (AppPlatform.isHandheldMobile) {
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
       ]);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    }
-    if (!tvState.isEpgOverlayVisible) {
-      tvState.toggleEpgOverlay();
     }
   }
 
