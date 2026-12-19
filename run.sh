@@ -349,6 +349,141 @@ do_doctor() {
     flutter doctor -v
 }
 
+do_push_tag() {
+    local arg_tag="${1:-}"
+    local arg_message="${2:-}"
+
+    if ! command -v git &>/dev/null; then
+        echo -e "${RED}${BOLD}[ERROR]${NC} Git was not found in your PATH."
+        return 1
+    fi
+
+    if ! git rev-parse --is-inside-work-tree &>/dev/null; then
+        echo -e "${RED}${BOLD}[ERROR]${NC} $PROJECT_DIR is not a Git repository."
+        return 1
+    fi
+
+    local remote="origin"
+    if ! git remote get-url "$remote" &>/dev/null; then
+        remote=$(git remote 2>/dev/null | awk 'NR==1' || true)
+    fi
+
+    if [ -n "$remote" ]; then
+        echo -e "${DIM}Syncing tags from remote '$remote'...${NC}"
+        git fetch "$remote" --tags --quiet 2>/dev/null || true
+    fi
+
+    local all_tags
+    all_tags=$(git tag --sort=-v:refname 2>/dev/null || true)
+
+    local previous_tag=""
+    local recent_tags=""
+    if [ -n "$all_tags" ]; then
+        previous_tag=$(printf '%s\n' "$all_tags" | awk 'NR==1')
+        recent_tags=$(printf '%s\n' "$all_tags" | awk 'NR<=5' | paste -sd ',' - | sed 's/,/, /g')
+    fi
+
+    local suggested_tag=""
+    if [[ "$previous_tag" =~ ^(v?)([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+        local prefix="${BASH_REMATCH[1]}"
+        local major="${BASH_REMATCH[2]}"
+        local minor="${BASH_REMATCH[3]}"
+        local patch="${BASH_REMATCH[4]}"
+        suggested_tag="${prefix}${major}.${minor}.$((patch + 1))"
+    fi
+
+    local pubspec_version
+    pubspec_version=$(grep -E '^version:' pubspec.yaml 2>/dev/null | awk '{print $2}' || true)
+    local current_branch
+    current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "HEAD")
+    local current_commit
+    current_commit=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+
+    echo ""
+    echo -e "${PURPLE}${BOLD}=== Push Git Release Tag ===${NC}"
+    if [ -n "$previous_tag" ]; then
+        echo -e " • ${BOLD}Previous Git Tag:${NC} ${CYAN}${BOLD}${previous_tag}${NC}"
+        echo -e " • ${BOLD}Recent Tags:${NC}      ${DIM}${recent_tags}${NC}"
+    else
+        echo -e " • ${BOLD}Previous Git Tag:${NC} ${YELLOW}(none yet)${NC}"
+    fi
+    if [ -n "$pubspec_version" ]; then
+        echo -e " • ${BOLD}pubspec.yaml:${NC}     ${pubspec_version}"
+    fi
+    echo -e " • ${BOLD}Branch / HEAD:${NC}    ${current_branch} (${current_commit})"
+    echo "--------------------------------------------------------------------------------"
+
+    if [ -n "$(git status --porcelain 2>/dev/null || true)" ]; then
+        echo -e "${YELLOW}[WARNING] You have uncommitted changes in your working tree.${NC}"
+        echo -e "${DIM}Git tags point to the latest committed HEAD ($current_commit), not uncommitted edits.${NC}"
+        read -rp "Continue tagging HEAD anyway? [y/N]: " dirty_confirm
+        case "$dirty_confirm" in
+            y|Y|yes|YES) ;;
+            *) echo -e "${YELLOW}Aborted. Commit your changes first, then re-run.${NC}"; return 0 ;;
+        esac
+    fi
+
+    local new_tag="$arg_tag"
+    if [ -z "$new_tag" ]; then
+        if [ -n "$suggested_tag" ]; then
+            read -rp "Enter new tag name [default: ${suggested_tag}]: " new_tag
+            new_tag="${new_tag:-$suggested_tag}"
+        else
+            read -rp "Enter new tag name (e.g. v1.0.0): " new_tag
+        fi
+    fi
+
+    if [ -z "$new_tag" ]; then
+        echo -e "${RED}[ERROR] Tag name cannot be empty.${NC}"
+        return 1
+    fi
+
+    if ! git check-ref-format "refs/tags/$new_tag" &>/dev/null; then
+        echo -e "${RED}[ERROR] Invalid Git tag name: '$new_tag'${NC}"
+        return 1
+    fi
+
+    if git rev-parse -q --verify "refs/tags/$new_tag" >/dev/null 2>&1; then
+        echo -e "${RED}[ERROR] Tag '$new_tag' already exists locally.${NC}"
+        return 1
+    fi
+
+    local tag_message="$arg_message"
+    if [ -z "$tag_message" ]; then
+        local default_msg="Release $new_tag"
+        read -rp "Enter tag message [default: ${default_msg}]: " tag_message
+        tag_message="${tag_message:-$default_msg}"
+    fi
+
+    if [ -z "$remote" ]; then
+        echo -e "${RED}[ERROR] No Git remote configured. Cannot push tag.${NC}"
+        return 1
+    fi
+
+    echo ""
+    echo -e "${BOLD}Ready to create & push tag:${NC}"
+    echo -e " • ${BOLD}Previous Tag:${NC} ${previous_tag:-"(none)"}"
+    echo -e " • ${BOLD}New Tag:${NC}      ${GREEN}${BOLD}${new_tag}${NC}"
+    echo -e " • ${BOLD}Message:${NC}      ${tag_message}"
+    echo -e " • ${BOLD}Target:${NC}       ${current_commit} -> ${remote}"
+    read -rp "Create and push tag '${new_tag}' to '${remote}'? [y/N]: " push_confirm
+    case "$push_confirm" in
+        y|Y|yes|YES) ;;
+        *) echo -e "${YELLOW}Tag creation cancelled.${NC}"; return 0 ;;
+    esac
+
+    echo -e "${BLUE}Creating annotated tag '${new_tag}'...${NC}"
+    git tag -a "$new_tag" -m "$tag_message"
+
+    echo -e "${BLUE}Pushing tag '${new_tag}' to '${remote}'...${NC}"
+    git push "$remote" "$new_tag"
+
+    echo -e "\n${GREEN}${BOLD}[✓] Successfully pushed tag '${new_tag}' to '${remote}'!${NC}"
+    if [ -n "$previous_tag" ]; then
+        echo -e " • ${DIM}Previous tag: ${previous_tag}${NC}"
+    fi
+}
+
 # ------------------------------------------------------------------------------
 # Interactive Menu
 # ------------------------------------------------------------------------------
@@ -376,10 +511,11 @@ interactive_menu() {
         echo -e " ${PURPLE}14)${NC} Launch Android Emulator             ${DIM}(Pixel 9 / AVD)${NC}"
         echo -e " ${PURPLE}15)${NC} Clean & Refresh Dependencies        ${DIM}(flutter clean && pub get)${NC}"
         echo -e " ${PURPLE}16)${NC} Flutter Doctor Diagnostic           ${DIM}(Environment Check)${NC}"
+        echo -e " ${PURPLE}17)${NC} Push Git Release Tag                ${DIM}(Shows previous tag)${NC}"
         echo ""
         echo -e "  ${RED}0)${NC} Exit"
         echo "--------------------------------------------------------------------------------"
-        read -rp "Select an option [0-16]: " choice
+        read -rp "Select an option [0-17]: " choice
 
         case "$choice" in
             1)  do_run android debug; read -rp "Press Enter to return..." ;;
@@ -398,6 +534,7 @@ interactive_menu() {
             14) check_or_launch_android_emulator; read -rp "Press Enter to return..." ;;
             15) do_clean; read -rp "Press Enter to return..." ;;
             16) do_doctor; read -rp "Press Enter to return..." ;;
+            17) do_push_tag; read -rp "Press Enter to return..." ;;
             0|q|Q) echo -e "${GREEN}Goodbye!${NC}"; exit 0 ;;
             *) echo -e "${RED}Invalid selection.${NC}"; sleep 1 ;;
         esac
@@ -417,6 +554,7 @@ print_help() {
     echo "  clean                       Clean build caches and refresh pub dependencies"
     echo "  emulator                    Launch available Android emulator"
     echo "  doctor                      Run flutter doctor diagnostic"
+    echo "  tag [name] [message]        Show previous git tag, create annotated tag, and push"
     echo "  help                        Show this help message"
     echo ""
     echo -e "${BOLD}Examples:${NC}"
@@ -429,6 +567,8 @@ print_help() {
     echo "  ./run.sh build dmg          # Build macOS DMG installer disk image directly"
     echo "  ./run.sh build all          # Build Android APK, macOS App & DMG, and Web bundle"
     echo "  ./run.sh install            # Build and deploy directly to phone/emulator"
+    echo "  ./run.sh tag                # Show previous git tag and interactively push a new tag"
+    echo "  ./run.sh tag v1.1.4         # Create and push tag v1.1.4 after confirmation"
 }
 
 # ------------------------------------------------------------------------------
@@ -457,6 +597,9 @@ else
             ;;
         doctor)
             do_doctor
+            ;;
+        tag)
+            do_push_tag "$1" "$2"
             ;;
         help|--help|-h)
             print_help
