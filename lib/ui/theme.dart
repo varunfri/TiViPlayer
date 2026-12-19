@@ -22,7 +22,44 @@ class TvTheme {
         secondary: primaryAccent,
         surface: surface,
       ),
-      focusColor: primaryAccent.withValues(alpha: 0.25),
+      focusColor: primaryAccent.withValues(alpha: 0.42),
+      highlightColor: primary.withValues(alpha: 0.2),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return primaryAccent.withValues(alpha: 0.38);
+            }
+            return null;
+          }),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: Colors.white, width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: ButtonStyle(
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: Colors.white, width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: ButtonStyle(
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: primaryAccent, width: 2);
+            }
+            return const BorderSide(color: borderSubtle);
+          }),
+        ),
+      ),
       textTheme: const TextTheme(
         headlineLarge: TextStyle(
           color: textBright,

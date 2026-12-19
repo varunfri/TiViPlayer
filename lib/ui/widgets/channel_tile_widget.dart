@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../models/channel.dart';
 import '../../models/epg_program.dart';
@@ -10,6 +11,7 @@ class ChannelTileWidget extends StatefulWidget {
   final EpgProgram? currentProgram;
   final bool isSelected;
   final bool isPlaying;
+  final bool autofocus;
   final VoidCallback onTap;
   final VoidCallback onToggleFavorite;
   final VoidCallback? onInfoTap;
@@ -20,6 +22,7 @@ class ChannelTileWidget extends StatefulWidget {
     this.currentProgram,
     this.isSelected = false,
     this.isPlaying = false,
+    this.autofocus = false,
     required this.onTap,
     required this.onToggleFavorite,
     this.onInfoTap,
@@ -34,30 +37,52 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final hasFocus = _isFocused || widget.isSelected;
+    final isFocused = _isFocused;
+    final hasHighlight = isFocused || widget.isSelected;
 
     return Focus(
+      autofocus: widget.autofocus,
       onFocusChange: (focused) {
         setState(() => _isFocused = focused);
       },
-      child: GestureDetector(
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.select ||
+                event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+          widget.onTap();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: InkWell(
+        canRequestFocus: false,
+        borderRadius: BorderRadius.circular(10),
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 160),
           margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            // color: hasFocus ? TvTheme.surfaceFocus : TvTheme.surface.withValues(alpha: 0.85),
+            color: isFocused
+                ? TvTheme.surfaceFocus
+                : (widget.isSelected
+                      ? TvTheme.primary.withValues(alpha: 0.14)
+                      : Colors.transparent),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: hasFocus ? TvTheme.primaryAccent : Colors.transparent,
-              width: 2,
+              color: isFocused
+                  ? Colors.white
+                  : (widget.isSelected
+                        ? TvTheme.primaryAccent.withValues(alpha: 0.65)
+                        : Colors.transparent),
+              width: isFocused ? 2.2 : 1.2,
             ),
-            boxShadow: hasFocus
+            boxShadow: isFocused
                 ? [
                     BoxShadow(
-                      color: TvTheme.primary.withValues(alpha: 0.35),
-                      blurRadius: 10,
+                      color: TvTheme.primaryAccent.withValues(alpha: 0.5),
+                      blurRadius: 12,
                       offset: const Offset(0, 2),
                     ),
                   ]
@@ -72,7 +97,9 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
                 child: Text(
                   '${widget.channel.channelNumber}',
                   style: TextStyle(
-                    color: hasFocus ? TvTheme.textBright : TvTheme.textMuted,
+                    color: hasHighlight
+                        ? TvTheme.textBright
+                        : TvTheme.textMuted,
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
                   ),
@@ -121,10 +148,10 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(
-                                  fontWeight: hasFocus
+                                  fontWeight: hasHighlight
                                       ? FontWeight.bold
                                       : FontWeight.w600,
-                                  color: hasFocus
+                                  color: hasHighlight
                                       ? TvTheme.textBright
                                       : Colors.white,
                                 ),
@@ -162,7 +189,7 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: hasFocus
+                          color: hasHighlight
                               ? Colors.white
                               : Colors.white.withValues(alpha: 0.9),
                           fontSize: 12,
@@ -190,7 +217,7 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: hasFocus
+                              color: hasHighlight
                                   ? TvTheme.primaryAccent
                                   : TvTheme.textMuted,
                               fontSize: 11,
@@ -208,7 +235,9 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
                           value: widget.currentProgram!.progress,
                           backgroundColor: Colors.white12,
                           valueColor: AlwaysStoppedAnimation<Color>(
-                            hasFocus ? TvTheme.primaryAccent : TvTheme.primary,
+                            hasHighlight
+                                ? TvTheme.primaryAccent
+                                : TvTheme.primary,
                           ),
                           minHeight: 3,
                         ),
@@ -220,7 +249,9 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: hasFocus ? Colors.white70 : TvTheme.textMuted,
+                          color: hasHighlight
+                              ? Colors.white70
+                              : TvTheme.textMuted,
                           fontSize: 12,
                         ),
                       ),

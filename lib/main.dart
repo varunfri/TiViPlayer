@@ -11,6 +11,7 @@ import 'ui/theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppPlatform.initialize();
   setupHttpOverrides();
   if (!AppPlatform.isWeb) {
     try {
