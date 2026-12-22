@@ -140,9 +140,19 @@ class AppUpdateService {
       if (url == null || url.isEmpty) continue;
 
       if (AppPlatform.isAndroid && name.endsWith('.apk')) {
-        downloadUrl = url;
-        assetName = rawName;
-        break;
+        final isTvAsset = name.contains('android-tv');
+        if (AppPlatform.isAndroidTV && isTvAsset) {
+          downloadUrl = url;
+          assetName = rawName;
+          break;
+        }
+        if (!AppPlatform.isAndroidTV && !isTvAsset) {
+          downloadUrl = url;
+          assetName = rawName;
+          break;
+        }
+        downloadUrl ??= url;
+        assetName ??= rawName;
       }
       if (AppPlatform.isMacOS && name.endsWith('.dmg')) {
         downloadUrl = url;

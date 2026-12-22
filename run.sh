@@ -122,6 +122,11 @@ do_run() {
             echo -e "${GREEN}${BOLD}>>> Starting TiviPlayer on Android [Mode: ${mode_upper}]...${NC}"
             flutter run -d android "${run_args[@]}"
             ;;
+        android-tv|tv)
+            check_or_launch_android_emulator
+            echo -e "${GREEN}${BOLD}>>> Starting TiviPlayer on Android TV [Mode: ${mode_upper}]...${NC}"
+            flutter run -d android --dart-define=IS_TV_BUILD=true "${run_args[@]}"
+            ;;
         macos|desktop)
             echo -e "${GREEN}${BOLD}>>> Starting TiviPlayer on macOS Desktop [Mode: ${mode_upper}]...${NC}"
             flutter run -d macos "${run_args[@]}"
@@ -247,6 +252,17 @@ do_build() {
             echo -e "\n${CYAN}${BOLD}[✓] APK Build Complete:${NC}"
             ls -lh build/app/outputs/flutter-apk/*.apk 2>/dev/null || true
             ;;
+        tv|apk-tv|android-tv)
+            echo -e "${GREEN}${BOLD}>>> Building Android TV APK [${mode_upper}]...${NC}"
+            flutter build apk $build_flag --dart-define=IS_TV_BUILD=true
+            local src_apk="build/app/outputs/flutter-apk/app-${mode}.apk"
+            [ -f "$src_apk" ] || src_apk="build/app/outputs/flutter-apk/app-release.apk"
+            if [ -f "$src_apk" ]; then
+                cp -f "$src_apk" "build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk"
+            fi
+            echo -e "\n${CYAN}${BOLD}[✓] Android TV APK Build Complete:${NC}"
+            ls -lh build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk 2>/dev/null || ls -lh build/app/outputs/flutter-apk/*.apk 2>/dev/null || true
+            ;;
         bundle|aab)
             echo -e "${GREEN}${BOLD}>>> Building Android App Bundle (AAB) [${mode_upper}]...${NC}"
             flutter build appbundle $build_flag
@@ -287,26 +303,31 @@ do_build() {
             echo -e "${PURPLE}${BOLD}>>> Executing Multi-Platform Build: Android + macOS + Web       ${NC}"
             echo -e "${PURPLE}${BOLD}=================================================================${NC}"
             
-            echo -e "\n${CYAN}[1/3] Building Android Release APK...${NC}"
+            echo -e "\n${CYAN}[1/4] Building Android Release APK...${NC}"
             flutter build apk --release
+
+            echo -e "\n${CYAN}[2/4] Building Android TV Release APK...${NC}"
+            flutter build apk --release --dart-define=IS_TV_BUILD=true
+            cp -f build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk 2>/dev/null || true
             
-            echo -e "\n${CYAN}[2/3] Building macOS Desktop App & DMG...${NC}"
+            echo -e "\n${CYAN}[3/4] Building macOS Desktop App & DMG...${NC}"
             flutter build macos --release
             build_macos_dmg "release"
             
-            echo -e "\n${CYAN}[3/3] Building Web Distribution...${NC}"
+            echo -e "\n${CYAN}[4/4] Building Web Distribution...${NC}"
             flutter build web --release
 
             echo -e "\n${GREEN}${BOLD}=================================================================${NC}"
             echo -e "${GREEN}${BOLD}✓ ALL PLATFORM BUILDS COMPLETED SUCCESSFULLY!                    ${NC}"
             echo -e "${GREEN}${BOLD}=================================================================${NC}"
-            echo -e " • ${BOLD}Android APK:${NC}  $(ls build/app/outputs/flutter-apk/*-release.apk 2>/dev/null || echo 'build/app/outputs/flutter-apk/')"
-            echo -e " • ${BOLD}macOS App:${NC}    $(ls -d build/macos/Build/Products/Release/*.app 2>/dev/null || echo 'build/macos/Build/Products/Release/')"
-            echo -e " • ${BOLD}macOS DMG:${NC}    $(ls build/macos/outputs/*.dmg 2>/dev/null || echo 'build/macos/outputs/')"
-            echo -e " • ${BOLD}Web App:${NC}      $PROJECT_DIR/build/web/"
+            echo -e " • ${BOLD}Android APK:${NC}    $(ls build/app/outputs/flutter-apk/*-release.apk 2>/dev/null || echo 'build/app/outputs/flutter-apk/')"
+            echo -e " • ${BOLD}Android TV APK:${NC} $(ls build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk 2>/dev/null || echo 'build/app/outputs/flutter-apk/')"
+            echo -e " • ${BOLD}macOS App:${NC}      $(ls -d build/macos/Build/Products/Release/*.app 2>/dev/null || echo 'build/macos/Build/Products/Release/')"
+            echo -e " • ${BOLD}macOS DMG:${NC}      $(ls build/macos/outputs/*.dmg 2>/dev/null || echo 'build/macos/outputs/')"
+            echo -e " • ${BOLD}Web App:${NC}        $PROJECT_DIR/build/web/"
             ;;
         *)
-            echo -e "${RED}Unknown build target: $target. Use: apk, bundle, macos, dmg, web, ios, all${NC}"
+            echo -e "${RED}Unknown build target: $target. Use: apk, tv, bundle, macos, dmg, web, ios, all${NC}"
             exit 1
             ;;
     esac
@@ -493,48 +514,52 @@ interactive_menu() {
         echo -e "${BOLD}▶ RUN APP (Interactive / Hot Reload):${NC}"
         echo -e "  ${GREEN}1)${NC} Run on Android Device / Emulator    ${DIM}(Debug)${NC}"
         echo -e "  ${GREEN}2)${NC} Run on Android Device / Emulator    ${DIM}(Release)${NC}"
-        echo -e "  ${GREEN}3)${NC} Run on macOS Desktop                ${DIM}(Debug - libmpv)${NC}"
-        echo -e "  ${GREEN}4)${NC} Run on macOS Desktop                ${DIM}(Release)${NC}"
-        echo -e "  ${GREEN}5)${NC} Run on Chrome / Web                 ${DIM}(Debug - Shaka Player)${NC}"
-        echo -e "  ${GREEN}6)${NC} Run on iOS Simulator                ${DIM}(Debug)${NC}"
+        echo -e "  ${GREEN}3)${NC} Run on Android TV                   ${DIM}(Debug - Leanback)${NC}"
+        echo -e "  ${GREEN}4)${NC} Run on macOS Desktop                ${DIM}(Debug - libmpv)${NC}"
+        echo -e "  ${GREEN}5)${NC} Run on macOS Desktop                ${DIM}(Release)${NC}"
+        echo -e "  ${GREEN}6)${NC} Run on Chrome / Web                 ${DIM}(Debug - Shaka Player)${NC}"
+        echo -e "  ${GREEN}7)${NC} Run on iOS Simulator                ${DIM}(Debug)${NC}"
         echo ""
         echo -e "${BOLD}▶ BUILD APP PACKAGES:${NC}"
-        echo -e "  ${CYAN}7)${NC} Build Android APK                   ${DIM}(Release)${NC}"
-        echo -e "  ${CYAN}8)${NC} Build Android APK                   ${DIM}(Debug)${NC}"
-        echo -e "  ${CYAN}9)${NC} Build Android App Bundle (.aab)     ${DIM}(Play Store)${NC}"
-        echo -e " ${CYAN}10)${NC} Build macOS App & DMG (.dmg)        ${DIM}(Release)${NC}"
-        echo -e " ${CYAN}11)${NC} Build Web Distribution              ${DIM}(build/web/)${NC}"
-        echo -e " ${CYAN}12)${NC} Build ALL Platforms                 ${DIM}(Android + macOS + Web)${NC}"
+        echo -e "  ${CYAN}8)${NC} Build Android APK                   ${DIM}(Release)${NC}"
+        echo -e "  ${CYAN}9)${NC} Build Android TV APK                ${DIM}(Release - TiViPlayer-Android-TV)${NC}"
+        echo -e " ${CYAN}10)${NC} Build Android APK                   ${DIM}(Debug)${NC}"
+        echo -e " ${CYAN}11)${NC} Build Android App Bundle (.aab)     ${DIM}(Play Store)${NC}"
+        echo -e " ${CYAN}12)${NC} Build macOS App & DMG (.dmg)        ${DIM}(Release)${NC}"
+        echo -e " ${CYAN}13)${NC} Build Web Distribution              ${DIM}(build/web/)${NC}"
+        echo -e " ${CYAN}14)${NC} Build ALL Platforms                 ${DIM}(Android + TV + macOS + Web)${NC}"
         echo ""
         echo -e "${BOLD}▶ UTILITIES & TOOLS:${NC}"
-        echo -e " ${PURPLE}13)${NC} Install & Launch on Android Device  ${DIM}(ADB Streamed Install)${NC}"
-        echo -e " ${PURPLE}14)${NC} Launch Android Emulator             ${DIM}(Pixel 9 / AVD)${NC}"
-        echo -e " ${PURPLE}15)${NC} Clean & Refresh Dependencies        ${DIM}(flutter clean && pub get)${NC}"
-        echo -e " ${PURPLE}16)${NC} Flutter Doctor Diagnostic           ${DIM}(Environment Check)${NC}"
-        echo -e " ${PURPLE}17)${NC} Push Git Release Tag                ${DIM}(Shows previous tag)${NC}"
+        echo -e " ${PURPLE}15)${NC} Install & Launch on Android Device  ${DIM}(ADB Streamed Install)${NC}"
+        echo -e " ${PURPLE}16)${NC} Launch Android Emulator             ${DIM}(Pixel 9 / AVD)${NC}"
+        echo -e " ${PURPLE}17)${NC} Clean & Refresh Dependencies        ${DIM}(flutter clean && pub get)${NC}"
+        echo -e " ${PURPLE}18)${NC} Flutter Doctor Diagnostic           ${DIM}(Environment Check)${NC}"
+        echo -e " ${PURPLE}19)${NC} Push Git Release Tag                ${DIM}(Shows previous tag)${NC}"
         echo ""
         echo -e "  ${RED}0)${NC} Exit"
         echo "--------------------------------------------------------------------------------"
-        read -rp "Select an option [0-17]: " choice
+        read -rp "Select an option [0-19]: " choice
 
         case "$choice" in
             1)  do_run android debug; read -rp "Press Enter to return..." ;;
             2)  do_run android release; read -rp "Press Enter to return..." ;;
-            3)  do_run macos debug; read -rp "Press Enter to return..." ;;
-            4)  do_run macos release; read -rp "Press Enter to return..." ;;
-            5)  do_run web debug; read -rp "Press Enter to return..." ;;
-            6)  do_run ios debug; read -rp "Press Enter to return..." ;;
-            7)  do_build apk release; read -rp "Press Enter to return..." ;;
-            8)  do_build apk debug; read -rp "Press Enter to return..." ;;
-            9)  do_build bundle release; read -rp "Press Enter to return..." ;;
-            10) do_build macos release; read -rp "Press Enter to return..." ;;
-            11) do_build web release; read -rp "Press Enter to return..." ;;
-            12) do_build all release; read -rp "Press Enter to return..." ;;
-            13) do_install_android debug; read -rp "Press Enter to return..." ;;
-            14) check_or_launch_android_emulator; read -rp "Press Enter to return..." ;;
-            15) do_clean; read -rp "Press Enter to return..." ;;
-            16) do_doctor; read -rp "Press Enter to return..." ;;
-            17) do_push_tag; read -rp "Press Enter to return..." ;;
+            3)  do_run tv debug; read -rp "Press Enter to return..." ;;
+            4)  do_run macos debug; read -rp "Press Enter to return..." ;;
+            5)  do_run macos release; read -rp "Press Enter to return..." ;;
+            6)  do_run web debug; read -rp "Press Enter to return..." ;;
+            7)  do_run ios debug; read -rp "Press Enter to return..." ;;
+            8)  do_build apk release; read -rp "Press Enter to return..." ;;
+            9)  do_build tv release; read -rp "Press Enter to return..." ;;
+            10) do_build apk debug; read -rp "Press Enter to return..." ;;
+            11) do_build bundle release; read -rp "Press Enter to return..." ;;
+            12) do_build macos release; read -rp "Press Enter to return..." ;;
+            13) do_build web release; read -rp "Press Enter to return..." ;;
+            14) do_build all release; read -rp "Press Enter to return..." ;;
+            15) do_install_android debug; read -rp "Press Enter to return..." ;;
+            16) check_or_launch_android_emulator; read -rp "Press Enter to return..." ;;
+            17) do_clean; read -rp "Press Enter to return..." ;;
+            18) do_doctor; read -rp "Press Enter to return..." ;;
+            19) do_push_tag; read -rp "Press Enter to return..." ;;
             0|q|Q) echo -e "${GREEN}Goodbye!${NC}"; exit 0 ;;
             *) echo -e "${RED}Invalid selection.${NC}"; sleep 1 ;;
         esac
@@ -547,9 +572,9 @@ print_help() {
     echo -e "${BOLD}Commands:${NC}"
     echo "  (no arguments)              Launch interactive menu"
     echo "  run <platform> [mode]       Run app on target platform (debug, release, profile)"
-    echo "                              Platforms: android, macos, web, ios"
+    echo "                              Platforms: android, tv (android-tv), macos, web, ios"
     echo "  build <target> [mode]       Build platform package (release by default)"
-    echo "                              Targets: apk, bundle, macos, dmg, web, ios, all"
+    echo "                              Targets: apk, tv (android-tv), bundle, macos, dmg, web, ios, all"
     echo "  install [debug|release]     Install APK on connected Android device and launch"
     echo "  clean                       Clean build caches and refresh pub dependencies"
     echo "  emulator                    Launch available Android emulator"
@@ -563,6 +588,7 @@ print_help() {
     echo "  ./run.sh run macos release  # Run on macOS in release mode"
     echo "  ./run.sh run web            # Run on Chrome web browser"
     echo "  ./run.sh build apk          # Build release Android APK"
+    echo "  ./run.sh build tv           # Build release Android TV APK (TiViPlayer-Android-TV.apk)"
     echo "  ./run.sh build macos        # Build macOS App and installer DMG (.dmg)"
     echo "  ./run.sh build dmg          # Build macOS DMG installer disk image directly"
     echo "  ./run.sh build all          # Build Android APK, macOS App & DMG, and Web bundle"

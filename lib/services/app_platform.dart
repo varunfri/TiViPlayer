@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 /// Multi-platform detection utility safe for Mobile, TV, Desktop, and Web.
 /// Never throws `Unsupported operation: Platform._operatingSystem` on Web.
 class AppPlatform {
+  static const bool isTvBuild = bool.fromEnvironment('IS_TV_BUILD');
   static bool _isAndroidTV = false;
   static bool _initialized = false;
 
@@ -18,7 +19,7 @@ class AppPlatform {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
   static bool get isLinux =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
-  static bool get isAndroidTV => isAndroid && _isAndroidTV;
+  static bool get isAndroidTV => isAndroid && (isTvBuild || _isAndroidTV);
   static bool get isTv => isAndroidTV;
   static bool get isMobile => isAndroid || isIOS;
   static bool get isHandheldMobile => isMobile && !isAndroidTV;

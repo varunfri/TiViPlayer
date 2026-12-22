@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
@@ -22,6 +23,7 @@ import android.util.Rational
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.FileInputStream
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -48,6 +50,32 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         const val ACTION_PIP_PLAY_PAUSE = "com.app.tvplayer.ACTION_PIP_PLAY_PAUSE"
         const val ACTION_PIP_NEXT_CHANNEL = "com.app.tvplayer.ACTION_PIP_NEXT_CHANNEL"
+        const val ACTION_PACKAGE_INSTALL_RESULT = "com.app.tvplayer.ACTION_PACKAGE_INSTALL_RESULT"
+    }
+
+    private var installReceiverRegistered = false
+
+    private val packageInstallReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val status = intent?.getIntExtra(
+                PackageInstaller.EXTRA_STATUS,
+                PackageInstaller.STATUS_FAILURE
+            ) ?: return
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                val confirmIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                }
+                if (confirmIntent != null) {
+                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        startActivity(confirmIntent)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
     }
 
     private var playPausePendingIntent: PendingIntent? = null
@@ -84,29 +112,44 @@ class MainActivity : FlutterFragmentActivity() {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                             !packageManager.canRequestPackageInstalls()
                         ) {
-                            val settingsIntent = Intent(
-                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:$packageName")
-                            ).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            val openedSettings = openUnknownSourcesSettings()
+                            if (openedSettings) {
+                                result.success("PERMISSION_REQUIRED")
+                                return@setMethodCallHandler
                             }
-                            startActivity(settingsIntent)
-                            result.success("PERMISSION_REQUIRED")
-                            return@setMethodCallHandler
                         }
 
                         val file = File(path)
+                        if (!file.exists()) {
+                            result.error("INVALID_PATH", "APK file not found", null)
+                            return@setMethodCallHandler
+                        }
+
                         val apkUri = FileProvider.getUriForFile(
                             this,
                             "$packageName.fileprovider",
                             file
                         )
-                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+
+                        val installPackageIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                            setDataAndType(apkUri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                        }
+                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(apkUri, "application/vnd.android.package-archive")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        startActivity(installIntent)
+
+                        val launched = tryStartInstallIntent(installPackageIntent) ||
+                            tryStartInstallIntent(viewIntent)
+
+                        if (!launched) {
+                            installWithPackageInstaller(file)
+                        }
                         result.success("STARTED")
                     } catch (e: Exception) {
                         result.error("INSTALL_FAILED", e.message, null)
@@ -472,12 +515,105 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: Exception) {}
     }
 
+    private fun openUnknownSourcesSettings(): Boolean {
+        val candidates = mutableListOf<Intent>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            candidates.add(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            )
+        }
+        candidates.add(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        )
+        candidates.add(
+            Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        for (intent in candidates) {
+            if (intent.resolveActivity(packageManager) != null) {
+                try {
+                    startActivity(intent)
+                    return true
+                } catch (_: Exception) {}
+            }
+        }
+        return false
+    }
+
+    private fun tryStartInstallIntent(intent: Intent): Boolean {
+        if (intent.resolveActivity(packageManager) == null) return false
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun installWithPackageInstaller(file: File) {
+        if (!installReceiverRegistered) {
+            val filter = IntentFilter(ACTION_PACKAGE_INSTALL_RESULT)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(packageInstallReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(packageInstallReceiver, filter)
+            }
+            installReceiverRegistered = true
+        }
+
+        val packageInstaller = packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(
+            PackageInstaller.SessionParams.MODE_FULL_INSTALL
+        )
+        val sessionId = packageInstaller.createSession(params)
+        val session = packageInstaller.openSession(sessionId)
+        try {
+            FileInputStream(file).use { input ->
+                session.openWrite("base.apk", 0, file.length()).use { output ->
+                    input.copyTo(output)
+                    session.fsync(output)
+                }
+            }
+            val callbackIntent = Intent(ACTION_PACKAGE_INSTALL_RESULT).apply {
+                setPackage(packageName)
+            }
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                this,
+                sessionId,
+                callbackIntent,
+                flags
+            )
+            session.commit(pendingIntent.intentSender)
+        } catch (e: Exception) {
+            session.abandon()
+            throw e
+        }
+    }
+
     override fun onDestroy() {
         abandonMediaAudioFocus()
         updateKeepScreenOn(false)
         try {
             unregisterReceiver(pipActionReceiver)
         } catch (_: Exception) {}
+        if (installReceiverRegistered) {
+            try {
+                unregisterReceiver(packageInstallReceiver)
+            } catch (_: Exception) {}
+            installReceiverRegistered = false
+        }
         super.onDestroy()
     }
 }

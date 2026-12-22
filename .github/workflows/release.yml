@@ -118,11 +118,31 @@ jobs:
           mkdir -p release-artifacts
           cp build/app/outputs/flutter-apk/app-release.apk release-artifacts/TiviPlayer-${TAG_NAME}-android.apk
 
-      - name: Upload Android Artifact
+      - name: Build Android TV Release APK
+        run: |
+          TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
+          [ -z "$TAG_NAME" ] && TAG_NAME="manual"
+          BUILD_NAME="${TAG_NAME#v}"
+          BUILD_FLAG=""
+          if [[ "$BUILD_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            BUILD_NUM=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+            BUILD_FLAG="--build-name=$BUILD_NAME --build-number=$BUILD_NUM"
+          fi
+          for attempt in 1 2 3; do
+            flutter build apk --release --android-skip-build-dependency-validation --dart-define=IS_TV_BUILD=true $BUILD_FLAG && break
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "TV build failed (attempt $attempt), retrying in 15s..."
+            sleep 15
+          done
+          cp build/app/outputs/flutter-apk/app-release.apk release-artifacts/TiViPlayer-Android-TV-${TAG_NAME}.apk
+
+      - name: Upload Android Artifacts
         uses: actions/upload-artifact@v7
         with:
           name: android-release-apk
-          path: release-artifacts/TiviPlayer-*-android.apk
+          path: release-artifacts/*.apk
           retention-days: 1
 
   # ============================================================================
