@@ -270,7 +270,7 @@ do_build() {
             local src_apk="build/app/outputs/flutter-apk/app-${mode}.apk"
             [ -f "$src_apk" ] || src_apk="build/app/outputs/flutter-apk/app-release.apk"
             if [ -f "$src_apk" ]; then
-                cp -f "$src_apk" "build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk"
+                mv -f "$src_apk" "build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk"
             fi
             echo -e "\n${CYAN}${BOLD}[✓] Android TV APK Build Complete:${NC}"
             ls -lh build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk 2>/dev/null || ls -lh build/app/outputs/flutter-apk/*.apk 2>/dev/null || true
@@ -320,7 +320,7 @@ do_build() {
 
             echo -e "\n${CYAN}[2/4] Building Android TV Release APK...${NC}"
             flutter build apk --release $build_number_flag --target-platform android-arm,android-arm64 --dart-define=IS_TV_BUILD=true
-            cp -f build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk 2>/dev/null || true
+            mv -f build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk 2>/dev/null || true
             
             echo -e "\n${CYAN}[3/4] Building macOS Desktop App & DMG...${NC}"
             flutter build macos --release

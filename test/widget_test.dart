@@ -59,11 +59,11 @@ void main() {
 
   test('TvStateProvider toggles isPlaying properly', () {
     final tvState = TvStateProvider();
-    expect(tvState.isPlaying, isTrue);
-    tvState.togglePlayPause();
     expect(tvState.isPlaying, isFalse);
     tvState.togglePlayPause();
     expect(tvState.isPlaying, isTrue);
+    tvState.togglePlayPause();
+    expect(tvState.isPlaying, isFalse);
   });
 
   test(

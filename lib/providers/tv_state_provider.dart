@@ -71,7 +71,7 @@ class TvStateProvider extends ChangeNotifier {
   VideoScaleMode _scaleMode = VideoScaleMode.cover;
   double _volume = 1.0;
   bool _isMuted = false;
-  bool _isPlaying = true;
+  bool _isPlaying = false;
   bool _isPipMode = false;
   bool _isSystemPip = false;
   bool _isDesktopPip = false;
@@ -1358,7 +1358,7 @@ class TvStateProvider extends ChangeNotifier {
         );
       }
 
-      final parsed = await xtream.fetchLiveStreams();
+      final parsed = await xtream.fetchAllStreams();
       final playlist = Playlist(
         name: name,
         type: PlaylistType.xtream,
@@ -1435,7 +1435,7 @@ class TvStateProvider extends ChangeNotifier {
           if (!ok) {
             throw Exception('Xtream authentication failed.');
           }
-          grouped = await xtream.fetchLiveStreams();
+          grouped = await xtream.fetchAllStreams();
           discoveredEpgUrl = xtream.epgUrl;
           break;
       }
@@ -1749,9 +1749,8 @@ class TvStateProvider extends ChangeNotifier {
         if (isSelectedPlaylistLocked) {
           _currentProgram = null;
           _upcomingPrograms = [];
-        } else if (isInitialResume || _activePlayingChannel == null) {
-          playChannel(_selectedChannel!, saveState: true);
         } else {
+          // Never autoplay on initial app open or group selection; load EPG only.
           await _loadEpgForSelectedChannel();
         }
       }

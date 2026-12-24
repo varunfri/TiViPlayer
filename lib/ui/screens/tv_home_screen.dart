@@ -293,20 +293,31 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       return;
     }
 
-    // In Guide or EPG UI (Mobile/Desktop), pressing Back returns directly to the Player UI.
+    if (isMobile) {
+      // On Mobile:
+      // - In Fullscreen Landscape (!isEpgOverlayVisible), Back exits to Portrait browse UI.
+      // - In Portrait browse UI (isEpgOverlayVisible), Back returns from sub-tabs or shows Exit dialog (never jumps into fullscreen!).
+      if (!tvState.isEpgOverlayVisible) {
+        _exitFullscreenPortrait(tvState);
+        return;
+      }
+      if (tvState.isPipMode) {
+        tvState.setPipMode(false);
+        return;
+      }
+      if (_mobileNavIndex != 0 && _mobileNavIndex != 1) {
+        setState(() => _mobileNavIndex = 1);
+        tvState.setViewMode(TvViewMode.quickOverlay);
+        return;
+      }
+      _showExitConfirmationDialog();
+      return;
+    }
+
+    // In Guide or EPG UI (Desktop), pressing Back returns directly to the Player UI.
     if (tvState.isEpgOverlayVisible) {
       if (tvState.isPipMode) {
         tvState.setPipMode(false);
-      }
-      if (isMobilePortrait && _mobileNavIndex == 2) {
-        if (tvState.activePlayingChannel != null ||
-            tvState.selectedChannel != null) {
-          _enterFullscreenLandscape(tvState);
-        } else {
-          setState(() => _mobileNavIndex = 1);
-          tvState.setViewMode(TvViewMode.quickOverlay);
-        }
-        return;
       }
       if (tvState.viewMode == TvViewMode.epgGrid ||
           tvState.activePlayingChannel != null ||
@@ -315,10 +326,6 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         return;
       }
     } else {
-      if (isMobile) {
-        _exitFullscreenPortrait(tvState);
-        return;
-      }
       if (tvState.isPlaying && tvState.pipEnabled && tvState.autoPipOnBack) {
         tvState.enterSystemPip(context: context);
         return;
@@ -1002,7 +1009,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           if (!tvState.isEpgOverlayVisible) {
             _triggerOsd();
           }
-          _scrollToActiveChannel(tvState);
+          if (!isMobile) {
+            _scrollToActiveChannel(tvState);
+          }
         }
       });
     }
@@ -1159,10 +1168,6 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       return EpgGridView(tvState: tvState);
     }
     if (_mobileNavIndex == 4) {
-      return const RecordingsScreen(isEmbedded: true);
-    }
-
-    if (_mobileNavIndex == 5) {
       return const SettingsScreen();
     }
     return Column(
@@ -1540,20 +1545,11 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             label: 'Favorites',
           ),
           NavigationDestination(
-            icon: Icon(Icons.fiber_smart_record_outlined, size: 20),
-            selectedIcon: Icon(
-              Icons.fiber_smart_record_rounded,
-              size: 20,
-              color: Colors.redAccent,
-            ),
-            label: 'DVR',
-          ),
-          NavigationDestination(
             icon: Icon(Icons.settings_outlined, size: 20),
             selectedIcon: Icon(
               Icons.settings_rounded,
               size: 20,
-              color: Colors.redAccent,
+              color: TvTheme.primaryAccent,
             ),
             label: 'Settings',
           ),

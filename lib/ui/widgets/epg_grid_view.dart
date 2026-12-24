@@ -21,6 +21,7 @@ class _EpgGridViewState extends State<EpgGridView> {
   final ScrollController _horizontalTimelineController = ScrollController();
   final ScrollController _verticalChannelsController = ScrollController();
 
+  int _selectedDayOffset = 0; // -1 = Yesterday, 0 = Today, 1..3 = upcoming days
   late DateTime _timelineStart;
   final int _totalHours = 12;
   final double _hourWidth = 320.0;
@@ -29,6 +30,26 @@ class _EpgGridViewState extends State<EpgGridView> {
 
   String _channelCacheKey(Channel channel) =>
       '${channel.id ?? ''}|${channel.tvgId ?? ''}|${channel.name}';
+
+  void _updateTimelineStartForDay(int dayOffset) {
+    final now = DateTime.now();
+    final targetDate = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).add(Duration(days: dayOffset));
+    _selectedDayOffset = dayOffset;
+    if (dayOffset == 0) {
+      _timelineStart = DateTime(now.year, now.month, now.day, now.hour - 1);
+    } else {
+      _timelineStart = DateTime(
+        targetDate.year,
+        targetDate.month,
+        targetDate.day,
+        now.hour,
+      );
+    }
+  }
 
   void _ensureChannelProgramsLoaded(Channel channel) {
     final key = _channelCacheKey(channel);
@@ -49,8 +70,7 @@ class _EpgGridViewState extends State<EpgGridView> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    _timelineStart = DateTime(now.year, now.month, now.day, now.hour - 1);
+    _updateTimelineStartForDay(0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToActiveChannel();
     });
@@ -75,7 +95,7 @@ class _EpgGridViewState extends State<EpgGridView> {
     if (activeId == null) return;
     final index = widget.tvState.channels.indexWhere((c) => c.id == activeId);
     if (index >= 0) {
-      const itemHeight = 64.0;
+      const itemHeight = 68.0;
       final target = (index * itemHeight - 120.0).clamp(
         0.0,
         _verticalChannelsController.position.maxScrollExtent,
@@ -86,6 +106,19 @@ class _EpgGridViewState extends State<EpgGridView> {
         curve: Curves.easeOutCubic,
       );
     }
+  }
+
+  String _formatLastUpdated(DateTime? syncTime) {
+    if (syncTime == null) return 'Updated just now';
+    final diff = DateTime.now().difference(syncTime);
+    if (diff.inSeconds < 60) {
+      final secs = diff.inSeconds <= 0 ? 1 : diff.inSeconds;
+      return 'Updated $secs seconds ago';
+    }
+    if (diff.inMinutes < 60) {
+      return 'Updated ${diff.inMinutes}m ago';
+    }
+    return 'Updated ${diff.inHours}h ago';
   }
 
   @override
@@ -164,314 +197,355 @@ class _EpgGridViewState extends State<EpgGridView> {
     }
 
     final channels = widget.tvState.channels;
-    final timeFormatter = DateFormat('hh:mm a');
-
+    final now = DateTime.now();
+    final timeFormatter = DateFormat('HH:mm');
     final isMobile = MediaQuery.sizeOf(context).width < 700;
-    final channelColWidth = isMobile ? 120.0 : 210.0;
+    final channelColWidth = isMobile ? 138.0 : 210.0;
+    final totalTimelineWidth = _totalHours * _hourWidth;
+    final minutesSinceStart = now.difference(_timelineStart).inMinutes;
+    final nowOffsetPx = (minutesSinceStart / 60.0) * _hourWidth;
+    final showNowLine =
+        _selectedDayOffset == 0 &&
+        nowOffsetPx >= 0 &&
+        nowOffsetPx <= totalTimelineWidth;
 
-    return Column(
-      children: [
-        // Top Toolbar in EPG Grid: Focused Channel & Program Metadata
-        Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: isMobile ? 12 : 20,
-            vertical: isMobile ? 8 : 12,
+    return Container(
+      color: TvTheme.background,
+      child: Column(
+        children: [
+          // 1. Top Date Selector Pills (Yesterday, Today, Tomorrow, +2 days)
+          _buildDateSelectorBar(now),
+
+          // 2. Meta Status Row ("N channels with EPG" | "Updated X ago")
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '${channels.length} channels with EPG',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: TvTheme.textMuted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Text(
+                  _formatLastUpdated(selectedPlaylist?.lastEpgSync),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: TvTheme.textMuted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
           ),
-          color: TvTheme.surface.withValues(alpha: 0.95),
-          child: Row(
-            children: [
-              // Program Detail for currently focused/selected channel
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: TvTheme.primary,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            widget.tvState.selectedChannel != null
-                                ? '#${widget.tvState.selectedChannel!.channelNumber}  ${widget.tvState.selectedChannel!.name}'
-                                : 'No Channel Selected',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: Colors.white,
+
+          // 3. Channel Header + Synchronized Timeline Header & Matrix
+          Expanded(
+            child: Row(
+              children: [
+                // Left Fixed Channel Column (Header + Rows)
+                SizedBox(
+                  width: channelColWidth,
+                  child: Column(
+                    children: [
+                      Container(
+                        height: 36,
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            top: BorderSide(
+                              color: TvTheme.borderSubtle,
+                              width: 0.7,
+                            ),
+                            bottom: BorderSide(
+                              color: TvTheme.borderSubtle,
+                              width: 0.7,
                             ),
                           ),
                         ),
-                        if (widget.tvState.selectedChannel?.hasDrm == true)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: Colors.amber.withValues(alpha: 0.6),
-                              ),
-                            ),
-                            child: Text(
-                              widget.tvState.selectedChannel!.drmType
-                                      ?.toUpperCase() ??
-                                  'DRM',
-                              style: const TextStyle(
-                                color: Colors.amber,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        Text(
-                          widget.tvState.currentProgram != null
-                              ? '${timeFormatter.format(widget.tvState.currentProgram!.startTime)} - ${timeFormatter.format(widget.tvState.currentProgram!.endTime)}'
-                              : 'Live Transmission',
-                          style: const TextStyle(
-                            color: TvTheme.primaryAccent,
-                            fontSize: 11,
+                        child: const Text(
+                          'Channel',
+                          style: TextStyle(
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
+                            color: TvTheme.textMuted,
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      widget.tvState.currentProgram?.title ??
-                          'No Program Information',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        fontSize: isMobile ? 15 : 18,
                       ),
-                    ),
-                    if (!isMobile) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        widget.tvState.currentProgram?.description ??
-                            'Select any program on the timeline grid to zap channels or view show information.',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: TvTheme.textMuted,
-                          fontSize: 12,
+                      Expanded(
+                        child: ListView.builder(
+                          controller: _verticalChannelsController,
+                          itemCount: channels.length,
+                          itemBuilder: (context, channelIndex) =>
+                              _buildChannelCell(
+                                channels[channelIndex],
+                                channelIndex,
+                                isMobile,
+                              ),
                         ),
                       ),
                     ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const Divider(color: TvTheme.borderSubtle, height: 1),
-
-        // Horizontal Timeline Ruler
-        Container(
-          height: 38,
-          color: TvTheme.surfaceElevated,
-          child: Row(
-            children: [
-              // Spacer matching channel column width
-              Container(
-                width: channelColWidth,
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.only(left: 12),
-                child: const Text(
-                  'CHANNEL',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: TvTheme.textMuted,
                   ),
                 ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  controller: _horizontalTimelineController,
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _totalHours * 2, // 30-min intervals
-                  itemBuilder: (context, index) {
-                    final slotTime = _timelineStart.add(
-                      Duration(minutes: index * 30),
-                    );
-                    return Container(
-                      width: _hourWidth / 2,
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          left: BorderSide(
-                            color: TvTheme.borderSubtle,
-                            width: 1,
-                          ),
-                        ),
-                      ),
-                      child: Text(
-                        timeFormatter.format(slotTime),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: TvTheme.textMuted,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
 
-        const Divider(color: TvTheme.borderSubtle, height: 1),
-
-        // 2D EPG Rows: Left = Channel, Right = Program Blocks
-        Expanded(
-          child: ListView.builder(
-            controller: _verticalChannelsController,
-            itemCount: channels.length,
-            itemBuilder: (context, channelIndex) {
-              final channel = channels[channelIndex];
-              final isPlaying =
-                  widget.tvState.activePlayingChannel?.id == channel.id;
-              final isSelected =
-                  widget.tvState.selectedChannel?.id == channel.id;
-
-              return Container(
-                height: 64,
-                decoration: BoxDecoration(
-                  color: channelIndex % 2 == 0
-                      ? Colors.transparent
-                      : Colors.white.withValues(alpha: 0.02),
-                  border: const Border(
-                    bottom: BorderSide(color: TvTheme.borderSubtle, width: 0.5),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    // Channel Header Cell
-                    TvFocusable(
-                      autofocus:
-                          isSelected ||
-                          (widget.tvState.selectedChannel == null &&
-                              channelIndex == 0),
-                      borderRadius: BorderRadius.circular(6),
-                      focusBackgroundColor: TvTheme.surfaceFocus,
-                      onFocusChange: (focused) {
-                        if (focused) {
-                          widget.tvState.selectChannel(channel);
-                        }
-                      },
-                      onTap: () => widget.tvState.playChannel(channel),
-                      child: Container(
-                        width: channelColWidth,
-                        height: 64,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? TvTheme.surfaceFocus
-                              : TvTheme.surface.withValues(alpha: 0.9),
-                          border: Border(
-                            left: BorderSide(
-                              color: isPlaying
-                                  ? Colors.redAccent
-                                  : (isSelected
-                                        ? TvTheme.primaryAccent
-                                        : Colors.transparent),
-                              width: 3,
-                            ),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Text(
-                              '${channel.channelNumber}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                                color: TvTheme.textMuted,
-                              ),
-                            ),
-                            SizedBox(width: isMobile ? 6 : 10),
-                            Container(
-                              width: isMobile ? 26 : 32,
-                              height: isMobile ? 26 : 32,
-                              decoration: BoxDecoration(
-                                color: TvTheme.surfaceElevated,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: channel.logoUrl != null
-                                  ? CachedLogoImage(
-                                      url: channel.logoUrl!,
-                                      fit: BoxFit.contain,
-                                      fallback: const Icon(
-                                        Icons.live_tv_rounded,
-                                        size: 16,
-                                        color: TvTheme.primaryAccent,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.live_tv_rounded,
-                                      size: 16,
-                                      color: TvTheme.primaryAccent,
+                // Right Synchronized Horizontal Timeline + Program Rows + Purple Now Line
+                Expanded(
+                  child: SingleChildScrollView(
+                    controller: _horizontalTimelineController,
+                    scrollDirection: Axis.horizontal,
+                    physics: const ClampingScrollPhysics(),
+                    child: SizedBox(
+                      width: totalTimelineWidth,
+                      child: Stack(
+                        children: [
+                          Column(
+                            children: [
+                              // Timeline Ruler Header
+                              Container(
+                                height: 36,
+                                decoration: const BoxDecoration(
+                                  border: Border(
+                                    top: BorderSide(
+                                      color: TvTheme.borderSubtle,
+                                      width: 0.7,
                                     ),
-                            ),
-                            SizedBox(width: isMobile ? 6 : 10),
-                            Expanded(
-                              child: Text(
-                                channel.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: isSelected
-                                      ? FontWeight.bold
-                                      : FontWeight.w600,
-                                  fontSize: 13,
-                                  color: isSelected
-                                      ? Colors.white
-                                      : Colors.white70,
+                                    bottom: BorderSide(
+                                      color: TvTheme.borderSubtle,
+                                      width: 0.7,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: List.generate(_totalHours * 2, (i) {
+                                    final slotTime = _timelineStart.add(
+                                      Duration(minutes: i * 30),
+                                    );
+                                    return Container(
+                                      width: _hourWidth / 2,
+                                      alignment: Alignment.centerLeft,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      decoration: const BoxDecoration(
+                                        border: Border(
+                                          left: BorderSide(
+                                            color: TvTheme.borderSubtle,
+                                            width: 0.6,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        timeFormatter.format(slotTime),
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: TvTheme.textMuted,
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                                ),
+                              ),
+
+                              // Program Rows (Synced with vertical list)
+                              Expanded(
+                                child: ListView.builder(
+                                  itemCount: channels.length,
+                                  itemBuilder: (context, channelIndex) =>
+                                      SizedBox(
+                                        height: 68,
+                                        child: _buildProgramBlocks(
+                                          channels[channelIndex],
+                                          timeFormatter,
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          // Continuous Vertical Purple "Now" Indicator Line
+                          if (showNowLine)
+                            Positioned(
+                              left: nowOffsetPx,
+                              top: 0,
+                              bottom: 0,
+                              child: IgnorePointer(
+                                child: Container(
+                                  width: 2,
+                                  color: TvTheme.primaryAccent,
                                 ),
                               ),
                             ),
-                          ],
-                        ),
+                        ],
                       ),
                     ),
-
-                    // Program blocks row along timeline
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const ClampingScrollPhysics(),
-                        child: _buildProgramBlocks(channel),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              );
-            },
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildProgramBlocks(Channel channel) {
+  Widget _buildDateSelectorBar(DateTime now) {
+    final dayOffsets = const [-1, 0, 1, 2, 3];
+    return SizedBox(
+      height: 62,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        itemCount: dayOffsets.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final offset = dayOffsets[i];
+          final date = now.add(Duration(days: offset));
+          final isSelected = _selectedDayOffset == offset;
+          final topLabel = offset == -1
+              ? 'Yesterday'
+              : offset == 0
+              ? 'Today'
+              : offset == 1
+              ? 'Tomorrow'
+              : DateFormat('EEE').format(date);
+          final subLabel = DateFormat('d MMM').format(date);
+
+          return TvFocusable(
+            borderRadius: BorderRadius.circular(24),
+            onTap: () {
+              setState(() {
+                _updateTimelineStartForDay(offset);
+              });
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? TvTheme.primary
+                    : TvTheme.surfaceElevated.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: isSelected
+                      ? TvTheme.primaryAccent
+                      : TvTheme.borderSubtle,
+                ),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    topLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: isSelected ? Colors.white : Colors.white70,
+                      height: 1.15,
+                    ),
+                  ),
+                  Text(
+                    subLabel,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: isSelected ? Colors.white70 : TvTheme.textMuted,
+                      height: 1.15,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildChannelCell(Channel channel, int channelIndex, bool isMobile) {
+    final isPlaying = widget.tvState.activePlayingChannel?.id == channel.id;
+    final isSelected = widget.tvState.selectedChannel?.id == channel.id;
+
+    return TvFocusable(
+      autofocus:
+          isSelected ||
+          (widget.tvState.selectedChannel == null && channelIndex == 0),
+      borderRadius: BorderRadius.circular(6),
+      focusBackgroundColor: TvTheme.surfaceFocus,
+      onFocusChange: (focused) {
+        if (focused) {
+          widget.tvState.selectChannel(channel);
+        }
+      },
+      onTap: () => widget.tvState.playChannel(channel),
+      child: Container(
+        height: 68,
+        padding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 14),
+        decoration: BoxDecoration(
+          color: isPlaying
+              ? TvTheme.primary.withValues(alpha: 0.14)
+              : isSelected
+              ? TvTheme.surfaceFocus.withValues(alpha: 0.65)
+              : Colors.transparent,
+          border: const Border(
+            bottom: BorderSide(color: TvTheme.borderSubtle, width: 0.5),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: isMobile ? 34 : 38,
+              height: isMobile ? 34 : 38,
+              decoration: BoxDecoration(
+                color: TvTheme.surfaceElevated,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: channel.logoUrl != null
+                  ? CachedLogoImage(
+                      url: channel.logoUrl!,
+                      fit: BoxFit.contain,
+                      fallback: const Icon(
+                        Icons.live_tv_rounded,
+                        size: 18,
+                        color: TvTheme.primaryAccent,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.live_tv_rounded,
+                      size: 18,
+                      color: TvTheme.primaryAccent,
+                    ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                channel.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: (isSelected || isPlaying)
+                      ? FontWeight.w700
+                      : FontWeight.w500,
+                  fontSize: 12.5,
+                  color: (isSelected || isPlaying)
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.85),
+                  height: 1.2,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProgramBlocks(Channel channel, DateFormat timeFormatter) {
     _ensureChannelProgramsLoaded(channel);
     final key = _channelCacheKey(channel);
     final programs = _channelPrograms[key] ?? const <EpgProgram>[];
@@ -486,103 +560,100 @@ class _EpgGridViewState extends State<EpgGridView> {
       ),
     ];
 
-    return Row(
-      children: List.generate(8, (i) {
-        final blockStart = _timelineStart.add(Duration(hours: i * 2));
-        final blockEnd = blockStart.add(const Duration(hours: 2));
-        final blockWidth = _hourWidth * 2;
-        final isNow =
-            DateTime.now().isAfter(blockStart) &&
-            DateTime.now().isBefore(blockEnd);
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: TvTheme.borderSubtle, width: 0.5),
+        ),
+      ),
+      child: Row(
+        children: List.generate(_totalHours ~/ 2, (i) {
+          final blockStart = _timelineStart.add(Duration(hours: i * 2));
+          final blockEnd = blockStart.add(const Duration(hours: 2));
+          final blockWidth = _hourWidth * 2;
+          final now = DateTime.now();
+          final isNow =
+              _selectedDayOffset == 0 &&
+              now.isAfter(blockStart) &&
+              now.isBefore(blockEnd);
 
-        EpgProgram? matched;
-        for (final p in allPrograms) {
-          if (p.startTime.isBefore(blockEnd) && p.endTime.isAfter(blockStart)) {
-            matched = p;
-            break;
-          }
-        }
-        if (matched == null && isNow && liveProgram != null) {
-          matched = liveProgram;
-        }
-
-        final title = matched != null
-            ? matched.title
-            : '${channel.name} Feature Presentation';
-        final displayStart = matched?.startTime ?? blockStart;
-        final displayEnd = matched?.endTime ?? blockEnd;
-
-        return TvFocusable(
-          margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-          borderRadius: BorderRadius.circular(6),
-          focusBackgroundColor: TvTheme.primary.withValues(alpha: 0.32),
-          onFocusChange: (focused) {
-            if (focused) {
-              widget.tvState.selectChannel(channel);
+          EpgProgram? matched;
+          for (final p in allPrograms) {
+            if (p.startTime.isBefore(blockEnd) &&
+                p.endTime.isAfter(blockStart)) {
+              matched = p;
+              break;
             }
-          },
-          onTap: () {
-            widget.tvState.selectChannel(channel);
-            widget.tvState.playChannel(channel);
-          },
-          child: Container(
-            width: blockWidth,
-            height: 56,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: isNow
-                  ? TvTheme.primary.withValues(alpha: 0.25)
-                  : TvTheme.surfaceElevated.withValues(alpha: 0.8),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: isNow ? TvTheme.primaryAccent : TvTheme.borderSubtle,
-                width: isNow ? 1.5 : 0.8,
+          }
+          if (matched == null && isNow && liveProgram != null) {
+            matched = liveProgram;
+          }
+
+          final title = matched != null
+              ? matched.title
+              : '${channel.name} Broadcast';
+          final displayStart = matched?.startTime ?? blockStart;
+          final displayEnd = matched?.endTime ?? blockEnd;
+
+          return TvFocusable(
+            margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            borderRadius: BorderRadius.circular(8),
+            focusBackgroundColor: TvTheme.primary.withValues(alpha: 0.32),
+            onFocusChange: (focused) {
+              if (focused) {
+                widget.tvState.selectChannel(channel);
+              }
+            },
+            onTap: () {
+              widget.tvState.selectChannel(channel);
+              widget.tvState.playChannel(channel);
+            },
+            child: Container(
+              width: blockWidth - 4,
+              height: 60,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: isNow
+                    ? TvTheme.primary.withValues(alpha: 0.18)
+                    : TvTheme.surfaceElevated.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: isNow
+                      ? TvTheme.primary.withValues(alpha: 0.65)
+                      : TvTheme.borderSubtle,
+                  width: isNow ? 1.2 : 0.8,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isNow
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.9),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${timeFormatter.format(displayStart)} - ${timeFormatter.format(displayEnd)}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: TvTheme.textMuted,
+                    ),
+                  ),
+                ],
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Row(
-                  children: [
-                    if (isNow) ...[
-                      Container(
-                        width: 6,
-                        height: 6,
-                        margin: const EdgeInsets.only(right: 6),
-                        decoration: const BoxDecoration(
-                          color: Colors.redAccent,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: isNow ? FontWeight.bold : FontWeight.w500,
-                          color: isNow ? Colors.white : Colors.white70,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${DateFormat('hh:mm a').format(displayStart)} - ${DateFormat('hh:mm a').format(displayEnd)}',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: TvTheme.textMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      }),
+          );
+        }),
+      ),
     );
   }
 }
