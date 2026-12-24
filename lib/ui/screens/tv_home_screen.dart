@@ -1816,10 +1816,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               !tvState.isEpgOverlayVisible &&
               !tvState.showBottomChannelList &&
               !_hasPlayerError)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
+            Positioned.fill(
               child: AnimatedOpacity(
                 opacity: _showOsdInFullscreen ? 1.0 : 0.0,
                 duration: const Duration(milliseconds: 180),
@@ -1845,10 +1842,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               _showOsdInFullscreen &&
               !tvState.showBottomChannelList &&
               !_hasPlayerError)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
+            Positioned.fill(
               child: PlayerControlsOsd(
                 channel: tvState.activePlayingChannel,
                 currentProgram: tvState.currentProgram,
