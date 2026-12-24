@@ -254,7 +254,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       });
 
       try {
-        _player?.setVolume(_effectiveMpvVolume(tvState.volume, tvState.isMuted));
+        _player?.setVolume(
+          _effectiveMpvVolume(tvState.volume, tvState.isMuted),
+        );
         _player?.setRate(tvState.playbackRate);
         tvState.registerPlayer(_player);
         tvState.registerSeekCallback((target) async {
@@ -502,11 +504,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     } catch (_) {}
     if (!mounted) return;
     if (_useAndroidExoPlayer) {
-      if (_player != null) {
-        try {
-          await _player!.stop();
-        } catch (_) {}
-      }
+      // Dispose inactive libmpv engine before initializing ExoPlayer to prevent TV memory leaks.
+      _disposePlayer();
       tvState.registerPlaybackRateCallback((rate) {
         _androidController?.setPlaybackSpeed(rate);
       });
@@ -1382,11 +1381,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  Icon(
-                    errorInfo.icon,
-                    size: 13,
-                    color: accentColor,
-                  ),
+                  Icon(errorInfo.icon, size: 13, color: accentColor),
                   const SizedBox(width: 5),
                   Flexible(
                     child: Text(
@@ -1573,11 +1568,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                       color: accentColor.withValues(alpha: 0.14),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(
-                      errorInfo.icon,
-                      size: 22,
-                      color: accentColor,
-                    ),
+                    child: Icon(errorInfo.icon, size: 22, color: accentColor),
                   ),
                   const SizedBox(height: 10),
                   Text(

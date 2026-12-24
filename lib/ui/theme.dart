@@ -22,8 +22,8 @@ class TvTheme {
         secondary: primaryAccent,
         surface: surface,
       ),
-      focusColor: primaryAccent.withValues(alpha: 0.42),
-      highlightColor: primary.withValues(alpha: 0.2),
+      focusColor: primaryAccent.withValues(alpha: 0.45),
+      highlightColor: primary.withValues(alpha: 0.22),
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
           overlayColor: WidgetStateProperty.resolveWith((states) {

@@ -14,7 +14,7 @@
 - **Parental Control**: Lock playlists with device biometrics (`local_auth`) or a 4-digit PIN.
 - **YouTube-Style PiP & Borderless Desktop PiP**: In-app floating mini-player + optional Background PiP (over other apps) in Settings, and automatic title-bar hiding in Desktop PiP mode.
 - **In-App Updates & Beta Channel**: Download and install APK/DMG releases directly inside the app with formatted Markdown release notes, cached installer reuse on install retry/permission prompt, and an **Enable Beta Updates** toggle in Settings.
-- **Android TV Adaptive UI & Movable PiP**: Detects Android TV (`android.software.leanback`) via `device_info_plus` to keep landscape 10-foot 3-column TV layout and adds movable drag-and-snap in-app PiP on desktop and mobile.
+- **Android TV 10-Foot UI & Movable PiP**: Dedicated minimal Android TV home screen (left navigation rail, category chips, channel card grid, Now Playing panel, D-Pad Up/Down channel preview + OK-to-switch, bottom-center flat toasts, Exit confirmation dialog), plus movable drag-and-snap in-app PiP on desktop and mobile.
 
 ### Keyboard Shortcuts, Parental Lock & Reliability Fixes
 - **Updated Desktop Shortcuts**: `F`, `Cmd+F`, `Win+F`, `Ctrl+F`, and `F11` now toggle **App Window Fullscreen** on desktop (automatically exiting Desktop PiP if active), while `T` toggles **Video / Theater Fullscreen** and `/` or `Cmd/Win+S` opens search.

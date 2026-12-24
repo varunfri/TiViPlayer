@@ -8,6 +8,10 @@ class AppPlatform {
   static bool _isAndroidTV = false;
   static bool _initialized = false;
 
+  /// Optional test override to simulate Android TV in headless widget tests.
+  @visibleForTesting
+  static bool? debugOverrideIsAndroidTV;
+
   static bool get isWeb => kIsWeb;
   static bool get isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -19,7 +23,8 @@ class AppPlatform {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
   static bool get isLinux =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
-  static bool get isAndroidTV => isAndroid && (isTvBuild || _isAndroidTV);
+  static bool get isAndroidTV =>
+      debugOverrideIsAndroidTV ?? (isAndroid && (isTvBuild || _isAndroidTV));
   static bool get isTv => isAndroidTV;
   static bool get isMobile => isAndroid || isIOS;
   static bool get isHandheldMobile => isMobile && !isAndroidTV;

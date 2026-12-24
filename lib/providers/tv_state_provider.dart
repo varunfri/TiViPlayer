@@ -240,10 +240,11 @@ class TvStateProvider extends ChangeNotifier {
   double get playbackRate => _playbackRate;
   MobilePlayerEngine get mobilePlayerEngine => _mobilePlayerEngine;
   bool get hardwareDecoding => _hardwareDecoding;
-  bool get mobileGesturesEnabled => _mobileGesturesEnabled;
+  bool get mobileGesturesEnabled =>
+      AppPlatform.isAndroidTV ? false : _mobileGesturesEnabled;
   int get osdTimeoutSeconds => _osdTimeoutSeconds;
-  bool get autoPipOnBack => _autoPipOnBack;
-  bool get pipEnabled => _pipEnabled;
+  bool get autoPipOnBack => AppPlatform.isAndroidTV ? false : _autoPipOnBack;
+  bool get pipEnabled => AppPlatform.isAndroidTV ? false : _pipEnabled;
   bool get showChannelNumbers => _showChannelNumbers;
   bool get keepScreenAwake => _keepScreenAwake;
   bool get hasParentalPin => _parentalPin != null && _parentalPin!.length == 4;
@@ -287,7 +288,7 @@ class TvStateProvider extends ChangeNotifier {
   /// Triggers system-wide Picture-in-Picture on Android (floating outside app over other apps),
   /// or Desktop Picture-in-Picture on macOS / Windows / Linux (always-on-top compact window over other apps).
   Future<void> enterSystemPip({BuildContext? context}) async {
-    if (!_pipEnabled) return;
+    if (AppPlatform.isAndroidTV || !_pipEnabled) return;
     // If no channel is currently playing, start the selected or first channel so PiP displays live content
     if (_activePlayingChannel == null && _channels.isNotEmpty) {
       playChannel(_selectedChannel ?? _channels.first);
@@ -382,7 +383,7 @@ class TvStateProvider extends ChangeNotifier {
     final shouldKeepAwake = _activePlayingChannel != null && _isPlaying;
     ScreenWakeService.keepScreenOn(shouldKeepAwake);
 
-    if (shouldKeepAwake && _pipEnabled) {
+    if (shouldKeepAwake && _pipEnabled && !AppPlatform.isAndroidTV) {
       final ratio = getAspectRatioForScaleMode();
       SystemPipService.setAutoEnterPip(
         true,
@@ -2011,6 +2012,46 @@ class TvStateProvider extends ChangeNotifier {
     _isPlaying = !_isPlaying;
     _updateNativePipAutoEnter();
     notifyListeners();
+  }
+
+  /// Unified play/pause entrypoint for TV remote & OSD controls.
+  void playOrPause() => togglePlayPause();
+
+  /// Unified video quality badge independent of underlying player engine.
+  String get videoQualityBadge {
+    final player = _activePlayer;
+    if (player == null) return 'HD';
+    final h =
+        player.state.height ??
+        player.state.videoParams.h ??
+        player.state.track.video.h;
+    if (h != null && h >= 2160) return '4K';
+    if (h != null && h >= 1440) return '2K';
+    if (h != null && h >= 1080) return '1080p';
+    if (h != null && h >= 720) return '720p';
+    if (h != null && h >= 480) return '480p';
+    if (h != null && h > 0) return '${h}p';
+    return 'HD';
+  }
+
+  /// Unified audio track selection entrypoint (opens Audio tab if no ID given).
+  Future<void> selectAudioTrack([String? trackId]) async {
+    final player = _activePlayer;
+    if (player == null || trackId == null) return;
+    final match = player.state.tracks.audio.where((t) => t.id == trackId);
+    if (match.isNotEmpty) {
+      await player.setAudioTrack(match.first);
+    }
+  }
+
+  /// Unified subtitle track selection entrypoint.
+  Future<void> selectSubtitleTrack([String? trackId]) async {
+    final player = _activePlayer;
+    if (player == null || trackId == null) return;
+    final match = player.state.tracks.subtitle.where((t) => t.id == trackId);
+    if (match.isNotEmpty) {
+      await player.setSubtitleTrack(match.first);
+    }
   }
 
   void stopPlayback() {

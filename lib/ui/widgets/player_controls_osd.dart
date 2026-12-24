@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
 import '../../models/channel.dart';
 import '../../models/epg_program.dart';
 import '../../providers/tv_state_provider.dart';
+import '../../services/app_platform.dart';
 import '../../ui/theme.dart';
 import '../screens/stream_settings_dialog.dart';
 import 'tv_toast.dart';
@@ -15,6 +15,8 @@ class PlayerControlsOsd extends StatefulWidget {
   final EpgProgram? currentProgram;
   final TvStateProvider tvState;
   final VoidCallback onOpenGuide;
+  final FocusNode? primaryPlayPauseFocusNode;
+  final VoidCallback? onUserInteraction;
 
   const PlayerControlsOsd({
     super.key,
@@ -22,6 +24,8 @@ class PlayerControlsOsd extends StatefulWidget {
     required this.currentProgram,
     required this.tvState,
     required this.onOpenGuide,
+    this.primaryPlayPauseFocusNode,
+    this.onUserInteraction,
   });
 
   @override
@@ -65,11 +69,15 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
     return Focus(
       focusNode: _scrubberFocusNode,
       onKeyEvent: (node, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
         if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+          widget.onUserInteraction?.call();
           tvState.seekRelative(const Duration(seconds: -10));
           return KeyEventResult.handled;
         } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+          widget.onUserInteraction?.call();
           tvState.seekRelative(const Duration(seconds: 10));
           return KeyEventResult.handled;
         }
@@ -437,7 +445,7 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                                   ),
                                 ),
                                 child: Text(
-                                  _getVideoQualityBadge(tvState.activePlayer),
+                                  tvState.videoQualityBadge,
                                   style: const TextStyle(
                                     color: TvTheme.primaryAccent,
                                     fontSize: 8,
@@ -599,15 +607,16 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                       onPressed: () => tvState.playNextChannel(),
                     ),
                   ],
-                  IconButton(
-                    icon: const Icon(
-                      Icons.picture_in_picture,
-                      color: Colors.white,
-                      size: 22,
+                  if (!AppPlatform.isAndroidTV)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.picture_in_picture,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                      tooltip: 'In-App Picture-in-Picture',
+                      onPressed: () => tvState.enterInAppPip(),
                     ),
-                    tooltip: 'In-App Picture-in-Picture',
-                    onPressed: () => tvState.enterInAppPip(),
-                  ),
                   IconButton(
                     icon: Icon(
                       tvState.isMuted
@@ -655,354 +664,386 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
       );
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [
-            Colors.black.withValues(alpha: 0.90),
-            Colors.black.withValues(alpha: 0.50),
-            Colors.transparent,
-          ],
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Channel & Program Header Row
-          Row(
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent || event is KeyRepeatEvent) {
+          widget.onUserInteraction?.call();
+        }
+        return KeyEventResult.ignored;
+      },
+      child: FocusTraversalGroup(
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              colors: [
+                Colors.black.withValues(alpha: 0.90),
+                Colors.black.withValues(alpha: 0.50),
+                Colors.transparent,
+              ],
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // Channel Logo
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: TvTheme.surfaceElevated,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: channel.logoUrl != null
-                    ? CachedLogoImage(
-                        url: channel.logoUrl!,
-                        fit: BoxFit.contain,
-                        fallback: const Icon(
-                          Icons.live_tv_rounded,
-                          color: TvTheme.primaryAccent,
-                          size: 28,
-                        ),
-                      )
-                    : const Icon(
-                        Icons.live_tv_rounded,
-                        color: TvTheme.primaryAccent,
-                        size: 28,
-                      ),
-              ),
-              const SizedBox(width: 14),
-
-              // Title and Info
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            '#${channel.channelNumber}  ${channel.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
+              // Channel & Program Header Row
+              Row(
+                children: [
+                  // Channel Logo
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: TvTheme.surfaceElevated,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: channel.logoUrl != null
+                        ? CachedLogoImage(
+                            url: channel.logoUrl!,
+                            fit: BoxFit.contain,
+                            fallback: const Icon(
+                              Icons.live_tv_rounded,
+                              color: TvTheme.primaryAccent,
+                              size: 28,
                             ),
+                          )
+                        : const Icon(
+                            Icons.live_tv_rounded,
+                            color: TvTheme.primaryAccent,
+                            size: 28,
+                          ),
+                  ),
+                  const SizedBox(width: 14),
+
+                  // Title and Info
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '#${channel.channelNumber}  ${channel.name}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: tvState.isVodStream
+                                    ? const LinearGradient(
+                                        colors: [
+                                          Color(0xFF8B5CF6),
+                                          Color(0xFF06B6D4),
+                                        ],
+                                      )
+                                    : null,
+                                color: tvState.isVodStream
+                                    ? null
+                                    : Colors.redAccent,
+                                borderRadius: BorderRadius.circular(4),
+                                boxShadow: tvState.isVodStream
+                                    ? [
+                                        BoxShadow(
+                                          color: const Color(
+                                            0xFF8B5CF6,
+                                          ).withValues(alpha: 0.4),
+                                          blurRadius: 6,
+                                          spreadRadius: 1,
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Text(
+                                tvState.isVodStream ? 'VOD' : 'LIVE',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
+                            if (channel.hasDrm) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(
+                                    color: Colors.amber.withValues(alpha: 0.6),
+                                  ),
+                                ),
+                                child: Text(
+                                  channel.drmType?.toUpperCase() ?? 'DRM',
+                                  style: const TextStyle(
+                                    color: Colors.amber,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          currentProgram?.title ?? 'Live Broadcast',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: TvTheme.primaryAccent,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
+                      ],
+                    ),
+                  ),
+
+                  // Quick Actions
+                  TvFocusable(
+                    focusNode: widget.primaryPlayPauseFocusNode,
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    borderRadius: BorderRadius.circular(10),
+                    focusBackgroundColor: TvTheme.surfaceFocus,
+                    onTap: () {
+                      widget.onUserInteraction?.call();
+                      tvState.playOrPause();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(
+                        tvState.isPlaying
+                            ? Icons.pause_circle_filled_rounded
+                            : Icons.play_circle_fill_rounded,
+                        color: tvState.isPlaying
+                            ? TvTheme.primaryAccent
+                            : Colors.greenAccent,
+                        size: 32,
+                      ),
+                    ),
+                  ),
+                  TvFocusable(
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    borderRadius: BorderRadius.circular(8),
+                    focusBackgroundColor: TvTheme.surfaceFocus,
+                    tooltip:
+                        'Aspect Ratio (${tvState.scaleMode.name.toUpperCase()})',
+                    onTap: () {
+                      widget.onUserInteraction?.call();
+                      tvState.cycleScaleMode();
+                    },
+                    child: const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Icon(
+                        Icons.aspect_ratio_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                  if (!AppPlatform.isAndroidTV)
+                    IconButton(
+                      tooltip: 'In-App Picture-in-Picture',
+                      onPressed: () => tvState.enterInAppPip(),
+                      icon: const Icon(Icons.picture_in_picture),
+                    ),
+                  TvFocusable(
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    borderRadius: BorderRadius.circular(8),
+                    focusBackgroundColor: TvTheme.surfaceFocus,
+                    tooltip: tvState.isMuted ? 'Unmute (M)' : 'Mute (M)',
+                    onTap: () {
+                      widget.onUserInteraction?.call();
+                      tvState.toggleMute();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Icon(
+                        tvState.isMuted
+                            ? Icons.volume_off_rounded
+                            : Icons.volume_up_rounded,
+                        color: tvState.isMuted
+                            ? Colors.redAccent
+                            : Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                  TvFocusable(
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    borderRadius: BorderRadius.circular(8),
+                    focusBackgroundColor: TvTheme.surfaceFocus,
+                    tooltip: tvState.isCurrentChannelRecording
+                        ? 'Recording in progress (Click for options)'
+                        : 'Record stream (R)',
+                    onTap: () {
+                      widget.onUserInteraction?.call();
+                      _showRecordDialog(context, tvState);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Icon(
+                        tvState.isCurrentChannelRecording
+                            ? Icons.fiber_smart_record_rounded
+                            : Icons.fiber_manual_record_rounded,
+                        color: tvState.isCurrentChannelRecording
+                            ? Colors.redAccent
+                            : Colors.white,
+                        size: 26,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  // Video Quality & Tracks Selector Button
+                  TvFocusable(
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    borderRadius: BorderRadius.circular(8),
+                    focusBackgroundColor: TvTheme.surfaceFocus,
+                    onTap: () {
+                      widget.onUserInteraction?.call();
+                      showDialog(
+                        context: context,
+                        builder: (_) =>
+                            const StreamSettingsDialog(initialTabIndex: 0),
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: TvTheme.primaryAccent.withValues(alpha: 0.5),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.high_quality_rounded,
+                            color: TvTheme.primaryAccent,
+                            size: 18,
                           ),
-                          decoration: BoxDecoration(
-                            gradient: tvState.isVodStream
-                                ? const LinearGradient(
-                                    colors: [
-                                      Color(0xFF8B5CF6),
-                                      Color(0xFF06B6D4),
-                                    ],
-                                  )
-                                : null,
-                            color: tvState.isVodStream
-                                ? null
-                                : Colors.redAccent,
-                            borderRadius: BorderRadius.circular(4),
-                            boxShadow: tvState.isVodStream
-                                ? [
-                                    BoxShadow(
-                                      color: const Color(
-                                        0xFF8B5CF6,
-                                      ).withValues(alpha: 0.4),
-                                      blurRadius: 6,
-                                      spreadRadius: 1,
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                          child: Text(
-                            tvState.isVodStream ? 'VOD' : 'LIVE',
+                          const SizedBox(width: 5),
+                          Text(
+                            tvState.videoQualityBadge,
                             style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9,
+                              fontSize: 12,
                               fontWeight: FontWeight.bold,
+                              color: Colors.white,
                               letterSpacing: 0.5,
                             ),
                           ),
-                        ),
-                        if (channel.hasDrm) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: Colors.amber.withValues(alpha: 0.6),
-                              ),
-                            ),
-                            child: Text(
-                              channel.drmType?.toUpperCase() ?? 'DRM',
-                              style: const TextStyle(
-                                color: Colors.amber,
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      currentProgram?.title ?? 'Live Broadcast',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: TvTheme.primaryAccent,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  // IconButton(
+                  //   tooltip: 'Video Quality & Stream Settings (S)',
+                  //   icon: const Icon(
+                  //     Icons.settings_rounded,
+                  //     color: Colors.white,
+                  //     size: 26,
+                  //   ),
+                  //   onPressed: () {
+                  //     showDialog(
+                  //       context: context,
+                  //       builder: (_) => const StreamSettingsDialog(
+                  //         initialTabIndex: 0,
+                  //       ),
+                  //     );
+                  //   },
+                  // ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: tvState.showBottomChannelList
+                          ? TvTheme.primaryAccent.withValues(alpha: 0.35)
+                          : Colors.white.withValues(alpha: 0.15),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      side: tvState.showBottomChannelList
+                          ? const BorderSide(
+                              color: TvTheme.primaryAccent,
+                              width: 1.2,
+                            )
+                          : null,
+                    ),
+                    onPressed: () => tvState.toggleBottomChannelList(),
+                    child: const Icon(Icons.view_carousel_rounded, size: 18),
+                    // label: const Text('Channels (C)'),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    autofocus: !AppPlatform.isAndroidTV,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: TvTheme.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    onPressed: onOpenGuide,
+                    child: const Icon(Icons.grid_view_rounded, size: 18),
+                    // label: const Text('TV Guide (F)'),
+                  ),
+                ],
               ),
 
-              // Quick Actions
-              // IconButton(
-              //   tooltip: 'Previous Channel (Up)',
-              //   icon: const Icon(
-              //     Icons.skip_previous_rounded,
-              //     color: Colors.white,
-              //     size: 28,
-              //   ),
-              //   onPressed: () => tvState.playPreviousChannel(),
-              // ),
-              // IconButton(
-              //   tooltip: tvState.isPlaying
-              //       ? 'Stop Broadcast (Space)'
-              //       : 'Play Broadcast (Space)',
-              //   icon: Icon(
-              //     tvState.isPlaying
-              //         ? Icons.stop_circle_rounded
-              //         : Icons.play_circle_fill_rounded,
-              //     color: tvState.isPlaying
-              //         ? Colors.redAccent
-              //         : Colors.greenAccent,
-              //     size: 32,
-              //   ),
-              //   onPressed: () => tvState.togglePlayPause(),
-              // ),
-              // IconButton(
-              //   tooltip: 'Next Channel (Down)',
-              //   icon: const Icon(
-              //     Icons.skip_next_rounded,
-              //     color: Colors.white,
-              //     size: 28,
-              //   ),
-              //   onPressed: () => tvState.playNextChannel(),
-              // ),
-              IconButton(
-                tooltip:
-                    'Aspect Ratio (${tvState.scaleMode.name.toUpperCase()})',
-                icon: const Icon(
-                  Icons.aspect_ratio_rounded,
-                  color: Colors.white,
-                  size: 24,
-                ),
-                onPressed: () => tvState.cycleScaleMode(),
-              ),
-              IconButton(
-                tooltip: 'In-App Picture-in-Picture',
-                onPressed: () => tvState.enterInAppPip(),
-                icon: const Icon(Icons.picture_in_picture),
-              ),
-              IconButton(
-                tooltip: tvState.isMuted ? 'Unmute (M)' : 'Mute (M)',
-                icon: Icon(
-                  tvState.isMuted
-                      ? Icons.volume_off_rounded
-                      : Icons.volume_up_rounded,
-                  color: tvState.isMuted ? Colors.redAccent : Colors.white,
-                  size: 26,
-                ),
-                onPressed: () => tvState.toggleMute(),
-              ),
-              IconButton(
-                tooltip: tvState.isCurrentChannelRecording
-                    ? 'Recording in progress (Click for options)'
-                    : 'Record stream (R)',
-                icon: Icon(
-                  tvState.isCurrentChannelRecording
-                      ? Icons.fiber_smart_record_rounded
-                      : Icons.fiber_manual_record_rounded,
-                  color: tvState.isCurrentChannelRecording
-                      ? Colors.redAccent
-                      : Colors.white,
-                  size: 28,
-                ),
-                onPressed: () => _showRecordDialog(context, tvState),
-              ),
-              const SizedBox(width: 4),
-              // Video Quality Selector Button
-              TvFocusable(
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                borderRadius: BorderRadius.circular(8),
-                focusBackgroundColor: TvTheme.surfaceFocus,
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (_) =>
-                        const StreamSettingsDialog(initialTabIndex: 0),
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: TvTheme.primaryAccent.withValues(alpha: 0.5),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.high_quality_rounded,
-                        color: TvTheme.primaryAccent,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        _getVideoQualityBadge(tvState.activePlayer),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ],
+              if (tvState.isVodStream) ...[
+                const SizedBox(height: 12),
+                _buildVodProgressBar(isMobile: false),
+              ] else if (currentProgram != null) ...[
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    value: currentProgram.progress,
+                    backgroundColor: Colors.white24,
+                    color: TvTheme.primary,
+                    minHeight: 4,
                   ),
                 ),
-              ),
-              // IconButton(
-              //   tooltip: 'Video Quality & Stream Settings (S)',
-              //   icon: const Icon(
-              //     Icons.settings_rounded,
-              //     color: Colors.white,
-              //     size: 26,
-              //   ),
-              //   onPressed: () {
-              //     showDialog(
-              //       context: context,
-              //       builder: (_) => const StreamSettingsDialog(
-              //         initialTabIndex: 0,
-              //       ),
-              //     );
-              //   },
-              // ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: tvState.showBottomChannelList
-                      ? TvTheme.primaryAccent.withValues(alpha: 0.35)
-                      : Colors.white.withValues(alpha: 0.15),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  side: tvState.showBottomChannelList
-                      ? const BorderSide(
-                          color: TvTheme.primaryAccent,
-                          width: 1.2,
-                        )
-                      : null,
-                ),
-                onPressed: () => tvState.toggleBottomChannelList(),
-                child: const Icon(Icons.view_carousel_rounded, size: 18),
-                // label: const Text('Channels (C)'),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                autofocus: true,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: TvTheme.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                onPressed: onOpenGuide,
-                child: const Icon(Icons.grid_view_rounded, size: 18),
-                // label: const Text('TV Guide (F)'),
-              ),
+              ],
             ],
           ),
-
-          if (tvState.isVodStream) ...[
-            const SizedBox(height: 12),
-            _buildVodProgressBar(isMobile: false),
-          ] else if (currentProgram != null) ...[
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(
-                value: currentProgram.progress,
-                backgroundColor: Colors.white24,
-                color: TvTheme.primary,
-                minHeight: 4,
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -1275,20 +1316,5 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
         );
       },
     );
-  }
-
-  String _getVideoQualityBadge(Player? player) {
-    if (player == null) return 'HD';
-    final h =
-        player.state.height ??
-        player.state.videoParams.h ??
-        player.state.track.video.h;
-    if (h != null && h >= 2160) return '4K';
-    if (h != null && h >= 1440) return '2K';
-    if (h != null && h >= 1080) return '1080p';
-    if (h != null && h >= 720) return '720p';
-    if (h != null && h >= 480) return '480p';
-    if (h != null && h > 0) return '${h}p';
-    return 'HD';
   }
 }

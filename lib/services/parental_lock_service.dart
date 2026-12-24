@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import '../providers/tv_state_provider.dart';
 import '../ui/theme.dart';
+import '../ui/widgets/tv_focusable.dart';
 import 'app_platform.dart';
 
 /// Handles Parental Control authentication using `local_auth` (biometrics /
@@ -144,11 +145,12 @@ class _PinVerifyDialogState extends State<_PinVerifyDialog> {
             style: TextStyle(fontSize: 13, color: TvTheme.textMuted),
           ),
           const SizedBox(height: 14),
-          TextField(
+          TvAdaptiveTextField(
             controller: _controller,
             autofocus: true,
             obscureText: true,
             keyboardType: TextInputType.number,
+            isNumeric: true,
             maxLength: 4,
             textAlign: TextAlign.center,
             style: const TextStyle(
@@ -252,11 +254,12 @@ class _PinSetupDialogState extends State<_PinSetupDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(
+          TvAdaptiveTextField(
             controller: _pinCtrl,
             autofocus: true,
             obscureText: true,
             keyboardType: TextInputType.number,
+            isNumeric: true,
             maxLength: 4,
             decoration: InputDecoration(
               counterText: '',
@@ -269,10 +272,11 @@ class _PinSetupDialogState extends State<_PinSetupDialog> {
             ),
           ),
           const SizedBox(height: 12),
-          TextField(
+          TvAdaptiveTextField(
             controller: _confirmCtrl,
             obscureText: true,
             keyboardType: TextInputType.number,
+            isNumeric: true,
             maxLength: 4,
             decoration: InputDecoration(
               counterText: '',

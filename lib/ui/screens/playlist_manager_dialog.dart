@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../models/playlist.dart';
 import '../../providers/tv_state_provider.dart';
+import '../../services/app_platform.dart';
 import '../../services/epg_parser.dart';
 import '../../services/parental_lock_service.dart';
 import '../../ui/theme.dart';
 import '../widgets/tv_toast.dart';
+import '../widgets/tv_focusable.dart';
 
 class PlaylistManagerDialog extends StatefulWidget {
   final int initialTabIndex;
@@ -283,49 +285,51 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                   ),
                 ),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: controller,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: InputDecoration(
-                    labelText: 'EPG / XMLTV URL or File Path',
-                    labelStyle: const TextStyle(color: TvTheme.textMuted),
-                    hintText: 'https://example.com/epg.xml.gz',
-                    hintStyle: const TextStyle(color: Color(0xFF475569)),
-                    filled: true,
-                    fillColor: const Color(0xFF0F111A),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFF262C3D)),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(
-                        color: TvTheme.primaryAccent,
-                        width: 1.5,
+                TvTextFieldFocus(
+                  child: TextField(
+                    controller: controller,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    decoration: InputDecoration(
+                      labelText: 'EPG / XMLTV URL or File Path',
+                      labelStyle: const TextStyle(color: TvTheme.textMuted),
+                      hintText: 'https://example.com/epg.xml.gz',
+                      hintStyle: const TextStyle(color: Color(0xFF475569)),
+                      filled: true,
+                      fillColor: const Color(0xFF0F111A),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: Color(0xFF262C3D)),
                       ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: TvTheme.primaryAccent,
+                          width: 1.5,
+                        ),
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.link_rounded,
+                        color: TvTheme.primaryAccent,
+                        size: 20,
+                      ),
+                      suffixIcon: controller.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(
+                                Icons.clear_rounded,
+                                size: 18,
+                                color: TvTheme.textMuted,
+                              ),
+                              onPressed: () {
+                                controller.clear();
+                                setDialogState(() {
+                                  localPickedEpgName = null;
+                                });
+                              },
+                            )
+                          : null,
                     ),
-                    prefixIcon: const Icon(
-                      Icons.link_rounded,
-                      color: TvTheme.primaryAccent,
-                      size: 20,
-                    ),
-                    suffixIcon: controller.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(
-                              Icons.clear_rounded,
-                              size: 18,
-                              color: TvTheme.textMuted,
-                            ),
-                            onPressed: () {
-                              controller.clear();
-                              setDialogState(() {
-                                localPickedEpgName = null;
-                              });
-                            },
-                          )
-                        : null,
+                    onChanged: (_) => setDialogState(() {}),
                   ),
-                  onChanged: (_) => setDialogState(() {}),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -548,25 +552,27 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
               style: TextStyle(color: TvTheme.textMuted, fontSize: 12),
             ),
             const SizedBox(height: 14),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-              decoration: InputDecoration(
-                labelText: 'Playlist Name',
-                labelStyle: const TextStyle(color: TvTheme.textMuted),
-                hintText: 'e.g. My Sports M3U, Living Room TV',
-                filled: true,
-                fillColor: const Color(0xFF0F111A),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFF262C3D)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(
-                    color: TvTheme.primaryAccent,
-                    width: 1.5,
+            TvTextFieldFocus(
+              child: TextField(
+                controller: controller,
+                autofocus: true,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  labelText: 'Playlist Name',
+                  labelStyle: const TextStyle(color: TvTheme.textMuted),
+                  hintText: 'e.g. My Sports M3U, Living Room TV',
+                  filled: true,
+                  fillColor: const Color(0xFF0F111A),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFF262C3D)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(
+                      color: TvTheme.primaryAccent,
+                      width: 1.5,
+                    ),
                   ),
                 ),
               ),
@@ -1692,11 +1698,14 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
           ],
         ),
         const SizedBox(height: 5),
-        TextField(
+        TvAdaptiveTextField(
           controller: controller,
           obscureText: obscureText,
+          textInputAction: TextInputAction.done,
           onChanged: onChanged,
-          onTapOutside: (_) => FocusScope.of(context).unfocus(),
+          onTapOutside: AppPlatform.isAndroidTV
+              ? null
+              : (_) => FocusScope.of(context).unfocus(),
           style: const TextStyle(color: Colors.white, fontSize: 13),
           decoration: InputDecoration(
             isDense: true,

@@ -245,16 +245,28 @@ do_build() {
         mode_upper="RELEASE"
     fi
 
+    local build_number_flag=""
+    local pubspec_ver
+    pubspec_ver=$(grep -E '^version:' pubspec.yaml | head -n 1 | awk '{print $2}' | tr -d '[:space:]')
+    if [[ "$pubspec_ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(\+([0-9]+))?$ ]]; then
+        local maj="${BASH_REMATCH[1]}"
+        local min="${BASH_REMATCH[2]}"
+        local pat="${BASH_REMATCH[3]}"
+        local bld="${BASH_REMATCH[5]:-0}"
+        local calc_num=$(( maj * 10000 + min * 100 + pat + bld ))
+        build_number_flag="--build-number=$calc_num"
+    fi
+
     case "$target" in
         apk)
             echo -e "${GREEN}${BOLD}>>> Building Android APK [${mode_upper}]...${NC}"
-            flutter build apk $build_flag
+            flutter build apk $build_flag $build_number_flag
             echo -e "\n${CYAN}${BOLD}[✓] APK Build Complete:${NC}"
             ls -lh build/app/outputs/flutter-apk/*.apk 2>/dev/null || true
             ;;
         tv|apk-tv|android-tv)
             echo -e "${GREEN}${BOLD}>>> Building Android TV APK [${mode_upper}]...${NC}"
-            flutter build apk $build_flag --dart-define=IS_TV_BUILD=true
+            flutter build apk $build_flag $build_number_flag --target-platform android-arm,android-arm64 --dart-define=IS_TV_BUILD=true
             local src_apk="build/app/outputs/flutter-apk/app-${mode}.apk"
             [ -f "$src_apk" ] || src_apk="build/app/outputs/flutter-apk/app-release.apk"
             if [ -f "$src_apk" ]; then
@@ -265,7 +277,7 @@ do_build() {
             ;;
         bundle|aab)
             echo -e "${GREEN}${BOLD}>>> Building Android App Bundle (AAB) [${mode_upper}]...${NC}"
-            flutter build appbundle $build_flag
+            flutter build appbundle $build_flag $build_number_flag
             echo -e "\n${CYAN}${BOLD}[✓] Bundle Build Complete:${NC}"
             ls -lh build/app/outputs/bundle/*/*.aab 2>/dev/null || true
             ;;
@@ -304,10 +316,10 @@ do_build() {
             echo -e "${PURPLE}${BOLD}=================================================================${NC}"
             
             echo -e "\n${CYAN}[1/4] Building Android Release APK...${NC}"
-            flutter build apk --release
+            flutter build apk --release $build_number_flag
 
             echo -e "\n${CYAN}[2/4] Building Android TV Release APK...${NC}"
-            flutter build apk --release --dart-define=IS_TV_BUILD=true
+            flutter build apk --release $build_number_flag --target-platform android-arm,android-arm64 --dart-define=IS_TV_BUILD=true
             cp -f build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/TiViPlayer-Android-TV.apk 2>/dev/null || true
             
             echo -e "\n${CYAN}[3/4] Building macOS Desktop App & DMG...${NC}"

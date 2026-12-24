@@ -90,6 +90,7 @@ class SettingsScreen extends StatelessWidget {
                   title: 'Playlists & Sources',
                   subtitle:
                       tvState.selectedPlaylist?.name ?? 'Manage M3U & Xtream',
+                  autofocus: AppPlatform.isAndroidTV,
                   onTap: () {
                     PlaylistManagerDialog.show(context);
                   },
@@ -223,7 +224,7 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 20),
               _buildSectionHeader('PLAYER CONTROLS & BEHAVIOR'),
               _buildCard([
-                if (AppPlatform.isMobile) ...[
+                if (AppPlatform.isHandheldMobile) ...[
                   _buildSwitchTile(
                     icon: Icons.touch_app_rounded,
                     iconColor: TvTheme.primaryAccent,
@@ -243,17 +244,19 @@ class SettingsScreen extends StatelessWidget {
                       'Hide player HUD after ${tvState.osdTimeoutSeconds}s',
                   onTap: () => _pickOsdTimeout(context, tvState),
                 ),
-                _divider(),
-                _buildSwitchTile(
-                  icon: Icons.picture_in_picture_rounded,
-                  iconColor: TvTheme.primaryAccent,
-                  title: 'Background PiP (Over Other Apps)',
-                  subtitle:
-                      'Float video over other apps when leaving TiViPlayer',
-                  value: tvState.pipEnabled,
-                  onChanged: tvState.setPipEnabled,
-                ),
-                if (AppPlatform.isMobile && tvState.pipEnabled) ...[
+                if (!AppPlatform.isAndroidTV) ...[
+                  _divider(),
+                  _buildSwitchTile(
+                    icon: Icons.picture_in_picture_rounded,
+                    iconColor: TvTheme.primaryAccent,
+                    title: 'Background PiP (Over Other Apps)',
+                    subtitle:
+                        'Float video over other apps when leaving TiViPlayer',
+                    value: tvState.pipEnabled,
+                    onChanged: tvState.setPipEnabled,
+                  ),
+                ],
+                if (AppPlatform.isHandheldMobile && tvState.pipEnabled) ...[
                   _divider(),
                   _buildSwitchTile(
                     icon: Icons.picture_in_picture_alt_rounded,
@@ -324,15 +327,17 @@ class SettingsScreen extends StatelessWidget {
                     }
                   },
                 ),
-                _divider(),
-                _buildSwitchTile(
-                  icon: Icons.fingerprint_rounded,
-                  iconColor: TvTheme.primaryAccent,
-                  title: 'Biometric / Device Unlock',
-                  subtitle: 'Use Fingerprint, Face ID, or system lock',
-                  value: tvState.useBiometricForLock,
-                  onChanged: tvState.setUseBiometricForLock,
-                ),
+                if (!AppPlatform.isAndroidTV) ...[
+                  _divider(),
+                  _buildSwitchTile(
+                    icon: Icons.fingerprint_rounded,
+                    iconColor: TvTheme.primaryAccent,
+                    title: 'Biometric / Device Unlock',
+                    subtitle: 'Use Fingerprint, Face ID, or system lock',
+                    value: tvState.useBiometricForLock,
+                    onChanged: tvState.setUseBiometricForLock,
+                  ),
+                ],
                 if (tvState.hasAnyLockedPlaylists) ...[
                   _divider(),
                   _buildTile(
@@ -474,43 +479,47 @@ class SettingsScreen extends StatelessWidget {
     required String title,
     required String subtitle,
     Widget? trailing,
+    bool autofocus = false,
     VoidCallback? onTap,
   }) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-      leading: Container(
-        width: 34,
-        height: 34,
-        decoration: BoxDecoration(
-          color: iconColor.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(9),
+    return _TvFocusableContainer(
+      child: ListTile(
+        autofocus: autofocus,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        leading: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: iconColor.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Icon(icon, color: iconColor, size: 19),
         ),
-        child: Icon(icon, color: iconColor, size: 19),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+          ),
         ),
+        subtitle: Text(
+          subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, color: TvTheme.textMuted),
+        ),
+        trailing:
+            trailing ??
+            (onTap != null
+                ? const Icon(
+                    Icons.chevron_right_rounded,
+                    color: TvTheme.textMuted,
+                    size: 20,
+                  )
+                : null),
+        onTap: onTap,
       ),
-      subtitle: Text(
-        subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12, color: TvTheme.textMuted),
-      ),
-      trailing:
-          trailing ??
-          (onTap != null
-              ? const Icon(
-                  Icons.chevron_right_rounded,
-                  color: TvTheme.textMuted,
-                  size: 20,
-                )
-              : null),
-      onTap: onTap,
     );
   }
 
@@ -522,34 +531,36 @@ class SettingsScreen extends StatelessWidget {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    return SwitchListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-      secondary: Container(
-        width: 34,
-        height: 34,
-        decoration: BoxDecoration(
-          color: iconColor.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(9),
+    return _TvFocusableContainer(
+      child: SwitchListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        secondary: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: iconColor.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Icon(icon, color: iconColor, size: 19),
         ),
-        child: Icon(icon, color: iconColor, size: 19),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+          ),
         ),
+        subtitle: Text(
+          subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, color: TvTheme.textMuted),
+        ),
+        value: value,
+        activeThumbColor: TvTheme.primaryAccent,
+        onChanged: onChanged,
       ),
-      subtitle: Text(
-        subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12, color: TvTheme.textMuted),
-      ),
-      value: value,
-      activeThumbColor: TvTheme.primaryAccent,
-      onChanged: onChanged,
     );
   }
 
@@ -738,6 +749,44 @@ class SettingsScreen extends StatelessWidget {
         ),
       ],
       onSelected: tvState.setViewMode,
+    );
+  }
+}
+
+class _TvFocusableContainer extends StatefulWidget {
+  final Widget child;
+
+  const _TvFocusableContainer({required this.child});
+
+  @override
+  State<_TvFocusableContainer> createState() => _TvFocusableContainerState();
+}
+
+class _TvFocusableContainerState extends State<_TvFocusableContainer> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (hasFocus) {
+        if (mounted && _focused != hasFocus) {
+          setState(() => _focused = hasFocus);
+        }
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        decoration: BoxDecoration(
+          color: _focused ? TvTheme.surfaceFocus : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: _focused ? Colors.white : Colors.transparent,
+            width: 2,
+          ),
+        ),
+        child: widget.child,
+      ),
     );
   }
 }

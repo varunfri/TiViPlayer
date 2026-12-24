@@ -43,6 +43,14 @@ android {
                 if (f.exists()) f else rootProject.file(path)
             }
             storePassword = keystoreProperties["storePassword"] as String?
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 

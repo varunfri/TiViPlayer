@@ -26,6 +26,7 @@ import '../widgets/desktop_pip_view.dart';
 import '../widgets/vlc_mobile_player_overlay.dart';
 import '../widgets/cached_logo_image.dart';
 import '../widgets/tv_focusable.dart';
+import '../widgets/tv_android_home_view.dart';
 
 class TvHomeScreen extends StatefulWidget {
   const TvHomeScreen({super.key});
@@ -40,6 +41,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   bool _isDraggingPip = false;
   final FocusNode _keyboardFocusNode = FocusNode();
   final FocusNode _searchFocusNode = FocusNode();
+  final FocusNode _primaryPlayPauseFocusNode = FocusNode();
   final GlobalKey _playerGlobalKey = GlobalKey();
 
   bool _showOsdInFullscreen = false;
@@ -47,11 +49,13 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   int _mobileNavIndex =
       0; // 0: Playlists, 1: Channels, 2: Guide, 3: Favorites, 4: DVR
   Playlist? _openedPlaylistInTab;
-  DateTime? _lastBackPressAt;
   Timer? _osdHideTimer;
   int? _lastPlayedChannelId;
   int? _lastSelectedGroupId;
   bool _hasPlayerError = false;
+  bool _isExitDialogOpen = false;
+  Channel? _previewChannel;
+  Timer? _previewChannelTimer;
 
   String _numericChannelBuffer = '';
   Timer? _numericChannelTimer;
@@ -168,10 +172,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     _searchController.dispose();
     _keyboardFocusNode.dispose();
     _searchFocusNode.dispose();
+    _primaryPlayPauseFocusNode.dispose();
     _channelsScrollController.dispose();
     _groupsScrollController.dispose();
     _mobileCategoriesScrollController.dispose();
     _osdHideTimer?.cancel();
+    _previewChannelTimer?.cancel();
     _numericChannelTimer?.cancel();
     super.dispose();
   }
@@ -234,12 +240,21 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     required bool isMobilePortrait,
     required bool isMobile,
   }) {
+    if (_previewChannel != null) {
+      _previewChannelTimer?.cancel();
+      setState(() => _previewChannel = null);
+      return;
+    }
     if (tvState.showBottomChannelList) {
       tvState.setBottomChannelList(false);
       return;
     }
     if (_showOsdInFullscreen) {
+      _osdHideTimer?.cancel();
       setState(() => _showOsdInFullscreen = false);
+      if (AppPlatform.isAndroidTV) {
+        _keyboardFocusNode.requestFocus();
+      }
       return;
     }
     if (tvState.isDesktopPip) {
@@ -262,7 +277,23 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       });
       return;
     }
-    // In Guide or EPG UI, pressing Back returns directly to the Player UI.
+    if (AppPlatform.isAndroidTV) {
+      // On Android TV:
+      // - In Fullscreen Player (overlays/HUD already hidden), Back returns to TV Home / Channels.
+      // - In TV Home / Channels, Back opens the Exit Confirmation Dialog (never loops back to Player).
+      if (!tvState.isEpgOverlayVisible) {
+        tvState.toggleEpgOverlay();
+        return;
+      }
+      if (tvState.viewMode == TvViewMode.epgGrid) {
+        tvState.setViewMode(TvViewMode.quickOverlay);
+        return;
+      }
+      _showExitConfirmationDialog();
+      return;
+    }
+
+    // In Guide or EPG UI (Mobile/Desktop), pressing Back returns directly to the Player UI.
     if (tvState.isEpgOverlayVisible) {
       if (tvState.isPipMode) {
         tvState.setPipMode(false);
@@ -293,25 +324,114 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         return;
       }
     }
-    final now = DateTime.now();
-    if (_lastBackPressAt != null &&
-        now.difference(_lastBackPressAt!) < const Duration(seconds: 2)) {
-      SystemNavigator.pop();
-      return;
-    }
-    _lastBackPressAt = now;
-    TvToast.info(context, 'Press back again to exit');
+    _showExitConfirmationDialog();
   }
 
-  void _triggerOsd() {
-    setState(() => _showOsdInFullscreen = true);
+  Future<void> _showExitConfirmationDialog() async {
+    if (_isExitDialogOpen || !mounted) return;
+    _isExitDialogOpen = true;
+    try {
+      final shouldExit = await showDialog<bool>(
+        context: context,
+        useRootNavigator: true,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: TvTheme.surfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: TvTheme.borderSubtle),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.exit_to_app_rounded, color: TvTheme.primaryAccent),
+              SizedBox(width: 10),
+              Text(
+                'Exit TiViPlayer?',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          content: const Text(
+            'Are you sure you want to stop playback and exit the app?',
+            style: TextStyle(color: TvTheme.textMuted, fontSize: 13.5),
+          ),
+          actions: [
+            TvFocusable(
+              autofocus: true,
+              borderRadius: BorderRadius.circular(10),
+              focusBackgroundColor: TvTheme.surfaceFocus,
+              onTap: () => Navigator.of(ctx).pop(false),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+            TvFocusable(
+              borderRadius: BorderRadius.circular(10),
+              focusBackgroundColor: TvTheme.primary,
+              onTap: () => Navigator.of(ctx).pop(true),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: TvTheme.primary,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  'Exit',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (shouldExit == true) {
+        SystemNavigator.pop();
+      }
+    } finally {
+      _isExitDialogOpen = false;
+    }
+  }
+
+  void _triggerOsd({bool focusPlayPause = false}) {
+    if (!_showOsdInFullscreen) {
+      setState(() => _showOsdInFullscreen = true);
+    }
     _osdHideTimer?.cancel();
-    final timeout = context.read<TvStateProvider>().osdTimeoutSeconds;
+    final timeout = AppPlatform.isAndroidTV
+        ? 4
+        : context.read<TvStateProvider>().osdTimeoutSeconds;
     _osdHideTimer = Timer(Duration(seconds: timeout), () {
       if (mounted) {
         setState(() => _showOsdInFullscreen = false);
+        if (AppPlatform.isAndroidTV &&
+            !context.read<TvStateProvider>().isEpgOverlayVisible) {
+          _keyboardFocusNode.requestFocus();
+        }
       }
     });
+    if (focusPlayPause && AppPlatform.isAndroidTV) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _showOsdInFullscreen) {
+          _primaryPlayPauseFocusNode.requestFocus();
+        }
+      });
+    }
   }
 
   bool _handleGlobalKeyEvent(KeyEvent event) {
@@ -323,22 +443,18 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       return false;
     }
 
-    // Check if an editable text field (such as search) currently has input focus
-    final primaryFocus = FocusManager.instance.primaryFocus;
-    final isTextFieldFocused =
-        primaryFocus?.context?.widget is EditableText ||
-        _searchFocusNode.hasFocus;
-
-    if (isTextFieldFocused) {
+    // Check if an editable text field (such as search or modal input) has focus
+    if (_isEditableFocused()) {
       // In text fields, handle Escape to clear and dismiss focus
       if (event is KeyDownEvent &&
           (event.logicalKey == LogicalKeyboardKey.escape ||
               event.logicalKey == LogicalKeyboardKey.goBack)) {
-        _searchController.clear();
-        context.read<TvStateProvider>().setSearchQuery('');
-        _searchFocusNode.unfocus();
-        _keyboardFocusNode.requestFocus();
-        return true;
+        if (_searchFocusNode.hasFocus) {
+          _searchController.clear();
+          context.read<TvStateProvider>().setSearchQuery('');
+          _searchFocusNode.unfocus();
+          return true;
+        }
       }
       return false;
     }
@@ -393,8 +509,11 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         key == LogicalKeyboardKey.mediaPlayPause ||
         key == LogicalKeyboardKey.mediaPlay ||
         key == LogicalKeyboardKey.mediaPause) {
-      tvState.togglePlayPause();
-      _triggerOsd();
+      tvState.playOrPause();
+      if (!AppPlatform.isAndroidTV ||
+          key != LogicalKeyboardKey.mediaPlayPause) {
+        _triggerOsd();
+      }
       return true;
     }
 
@@ -492,7 +611,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     }
 
     // 13. PICTURE-IN-PICTURE (PiP)
-    if (key == LogicalKeyboardKey.keyP) {
+    if (key == LogicalKeyboardKey.keyP && !AppPlatform.isAndroidTV) {
       if (AppPlatform.isDesktop) {
         tvState.toggleDesktopPip();
       } else {
@@ -557,17 +676,56 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       }
     }
 
-    // 18. FULLSCREEN ARROW KEYS & ENTER (only when OSD and bottom channel bar are hidden so D-Pad can navigate them!)
-    if (!tvState.isEpgOverlayVisible &&
+    // 18. ANDROID TV FULLSCREEN D-PAD & HUD INTERCEPTION
+    if (AppPlatform.isAndroidTV &&
+        !tvState.isEpgOverlayVisible &&
+        !tvState.showBottomChannelList &&
+        !_hasPlayerError) {
+      if (_showOsdInFullscreen) {
+        // Any key press while HUD is visible resets the 4s auto-hide timer
+        _triggerOsd();
+        return false;
+      }
+
+      // HUD is hidden:
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        tvState.seekRelative(const Duration(seconds: -10));
+        _triggerOsd();
+        return true;
+      } else if (key == LogicalKeyboardKey.arrowRight) {
+        tvState.seekRelative(const Duration(seconds: 10));
+        _triggerOsd();
+        return true;
+      } else if (key == LogicalKeyboardKey.arrowUp ||
+          key == LogicalKeyboardKey.arrowDown ||
+          key == LogicalKeyboardKey.select ||
+          key == LogicalKeyboardKey.enter ||
+          key == LogicalKeyboardKey.numpadEnter) {
+        if (event is KeyDownEvent) {
+          if (_previewChannel != null &&
+              (key == LogicalKeyboardKey.select ||
+                  key == LogicalKeyboardKey.enter ||
+                  key == LogicalKeyboardKey.numpadEnter)) {
+            _confirmPreviewChannel(tvState);
+          } else {
+            // Wake HUD and focus primary Play/Pause without toggling playback
+            _triggerOsd(focusPlayPause: true);
+          }
+        }
+        return true;
+      }
+    }
+
+    // 18b. DESKTOP/NON-TV FULLSCREEN ARROW KEYS & ENTER (only when OSD and bottom channel bar are hidden)
+    if (!AppPlatform.isAndroidTV &&
+        !tvState.isEpgOverlayVisible &&
         !_showOsdInFullscreen &&
         !tvState.showBottomChannelList) {
       if (key == LogicalKeyboardKey.arrowUp) {
-        tvState.playPreviousChannel();
-        _triggerOsd();
+        _stepPreviewChannel(tvState, -1);
         return true;
       } else if (key == LogicalKeyboardKey.arrowDown) {
-        tvState.playNextChannel();
-        _triggerOsd();
+        _stepPreviewChannel(tvState, 1);
         return true;
       } else if (key == LogicalKeyboardKey.arrowLeft) {
         if (tvState.isVodStream) {
@@ -577,7 +735,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             context,
             '<< 10s (${tvState.formattedPlaybackPosition})',
           );
-        } else {
+        } else if (!AppPlatform.isAndroidTV) {
           _adjustVolume(tvState, -0.05);
         }
         return true;
@@ -589,14 +747,19 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             context,
             '>> 10s (${tvState.formattedPlaybackPosition})',
           );
-        } else {
+        } else if (!AppPlatform.isAndroidTV) {
           _adjustVolume(tvState, 0.05);
         }
         return true;
       } else if (key == LogicalKeyboardKey.enter ||
           key == LogicalKeyboardKey.select ||
+          key == LogicalKeyboardKey.numpadEnter ||
           key == LogicalKeyboardKey.keyI) {
-        _triggerOsd();
+        if (_previewChannel != null && key != LogicalKeyboardKey.keyI) {
+          _confirmPreviewChannel(tvState);
+        } else {
+          _triggerOsd();
+        }
         return true;
       }
     }
@@ -608,6 +771,22 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       return true;
     }
 
+    return false;
+  }
+
+  bool _isEditableFocused() {
+    if (_searchFocusNode.hasFocus ||
+        TvAdaptiveTextField.isAnyNativeFieldFocused) {
+      return true;
+    }
+    if (mounted && TvTextFieldFocus.isSoftKeyboardVisible(context)) {
+      return true;
+    }
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    if (ctx.widget is EditableText) return true;
+    if (ctx.findAncestorWidgetOfExactType<EditableText>() != null) return true;
+    if (ctx.findAncestorStateOfType<EditableTextState>() != null) return true;
     return false;
   }
 
@@ -661,6 +840,42 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         key == LogicalKeyboardKey.channelDown ||
         key == LogicalKeyboardKey.numpadAdd ||
         key == LogicalKeyboardKey.numpadSubtract;
+  }
+
+  void _stepPreviewChannel(TvStateProvider tvState, int delta) {
+    final channels = tvState.channels;
+    if (channels.isEmpty) return;
+
+    final current =
+        _previewChannel ??
+        tvState.activePlayingChannel ??
+        tvState.selectedChannel;
+    int idx = current != null
+        ? channels.indexWhere((c) => c.id == current.id)
+        : -1;
+    if (idx < 0) idx = 0;
+
+    final nextIdx = (idx + delta) % channels.length;
+    final wrappedIdx = nextIdx < 0 ? nextIdx + channels.length : nextIdx;
+
+    _previewChannelTimer?.cancel();
+    setState(() {
+      _previewChannel = channels[wrappedIdx];
+    });
+    _previewChannelTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) {
+        setState(() => _previewChannel = null);
+      }
+    });
+  }
+
+  void _confirmPreviewChannel(TvStateProvider tvState) {
+    final target = _previewChannel;
+    if (target == null) return;
+    _previewChannelTimer?.cancel();
+    setState(() => _previewChannel = null);
+    tvState.playChannel(target);
+    _triggerOsd();
   }
 
   void _adjustVolume(TvStateProvider tvState, double delta) {
@@ -810,32 +1025,30 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           isMobile: isMobile,
         );
       },
-      child: Shortcuts(
-        shortcuts: <ShortcutActivator, Intent>{
-          const SingleActivator(LogicalKeyboardKey.space):
-              const DoNothingAndStopPropagationIntent(),
-        },
-        child: Focus(
-          focusNode: _keyboardFocusNode,
-          canRequestFocus: false,
-          skipTraversal: true,
-          descendantsAreFocusable: true,
-          child: FocusTraversalGroup(
-            policy: ReadingOrderTraversalPolicy(),
-            child: Scaffold(
-              backgroundColor: TvTheme.background,
-              body: isMobilePortrait
-                  ? _buildMobilePortraitBody(context, tvState, playerWidget)
-                  : _buildWidescreenBody(
-                      context,
-                      tvState,
-                      playerWidget,
-                      isFloatingPip,
-                      isMobile,
-                      isTablet,
-                      size,
-                    ),
-            ),
+      child: Focus(
+        focusNode: _keyboardFocusNode,
+        autofocus: AppPlatform.isAndroidTV,
+        canRequestFocus: AppPlatform.isAndroidTV,
+        skipTraversal: true,
+        descendantsAreFocusable: true,
+        child: FocusTraversalGroup(
+          policy: ReadingOrderTraversalPolicy(),
+          child: Scaffold(
+            backgroundColor: TvTheme.background,
+            body:
+                (isMobile &&
+                    (orientation == Orientation.portrait ||
+                        tvState.isEpgOverlayVisible))
+                ? _buildMobilePortraitBody(context, tvState, playerWidget)
+                : _buildWidescreenBody(
+                    context,
+                    tvState,
+                    playerWidget,
+                    isFloatingPip,
+                    isMobile,
+                    isTablet,
+                    size,
+                  ),
           ),
         ),
       ),
@@ -1046,10 +1259,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
               child: SizedBox(
                 height: 38,
-                child: TextField(
+                child: TvAdaptiveTextField(
                   controller: _searchController,
                   focusNode: _searchFocusNode,
-                  onTapOutside: (_) => _searchFocusNode.unfocus(),
+                  onTapOutside: AppPlatform.isAndroidTV
+                      ? null
+                      : (_) => _searchFocusNode.unfocus(),
                   onChanged: (val) => tvState.setSearchQuery(val),
                   decoration: InputDecoration(
                     hintText: 'Search in ${pl.name}...',
@@ -1182,9 +1397,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                               width: 42,
                               height: 42,
                               decoration: BoxDecoration(
-                                color: TvTheme.primary.withValues(
-                                  alpha: 0.15,
-                                ),
+                                color: TvTheme.primary.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Icon(
@@ -1423,151 +1636,159 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
 
             // Main Application Layout
-            SafeArea(
-              child: Column(
-                children: [
-                  // TOP BAR (Responsive for Mobile and Desktop)
-                  _buildTopBar(context, tvState, isMobile),
+            if (AppPlatform.isAndroidTV)
+              TvAndroidHomeView(
+                tvState: tvState,
+                searchController: _searchController,
+                searchFocusNode: _searchFocusNode,
+                onEnterFullscreen: () => _enterFullscreenLandscape(tvState),
+              )
+            else
+              SafeArea(
+                child: Column(
+                  children: [
+                    // TOP BAR (Responsive for Mobile and Desktop)
+                    _buildTopBar(context, tvState, isMobile),
 
-                  const Divider(color: TvTheme.borderSubtle, height: 1),
+                    const Divider(color: TvTheme.borderSubtle, height: 1),
 
-                  // VIEW MODE: QUICK OVERLAY vs FULL EPG GRID vs BOTTOM SCROLL LIST
-                  Expanded(
-                    child: tvState.viewMode == TvViewMode.epgGrid
-                        ? EpgGridView(tvState: tvState)
-                        : tvState.viewMode == TvViewMode.bottomScrollList
-                        ? Column(
-                            children: [
-                              const Spacer(),
-                              BottomChannelScrollListWidget(
-                                tvState: tvState,
-                                isStandalone: true,
-                              ),
-                            ],
-                          )
-                        : (isTablet || isMobile)
-                        ? Column(
-                            children: [
-                              // Mobile / Tablet Category Chips Row
-                              _buildMobileCategoriesRow(context, tvState),
-
-                              const Divider(
-                                color: TvTheme.borderSubtle,
-                                height: 1,
-                              ),
-
-                              Expanded(
-                                child: isMobile
-                                    ? _buildChannelsColumn(
-                                        context,
-                                        tvState,
-                                        isMobile: true,
-                                      )
-                                    : Row(
-                                        children: [
-                                          // Channels Column
-                                          _buildChannelsColumn(
-                                            context,
-                                            tvState,
-                                            width: 330,
-                                            isMobile: false,
-                                          ),
-
-                                          const VerticalDivider(
-                                            color: TvTheme.borderSubtle,
-                                            width: 1,
-                                          ),
-
-                                          // EPG Details & Schedule
-                                          Expanded(
-                                            child: EpgDetailPanel(
-                                              channel:
-                                                  tvState
-                                                      .isSelectedPlaylistLocked
-                                                  ? null
-                                                  : tvState.selectedChannel,
-                                              currentProgram:
-                                                  tvState
-                                                      .isSelectedPlaylistLocked
-                                                  ? null
-                                                  : tvState.currentProgram,
-                                              upcomingPrograms:
-                                                  tvState
-                                                      .isSelectedPlaylistLocked
-                                                  ? const []
-                                                  : tvState.upcomingPrograms,
-                                              onToggleFavorite: () {
-                                                if (tvState.selectedChannel !=
-                                                    null) {
-                                                  tvState.toggleFavorite(
-                                                    tvState.selectedChannel!,
-                                                  );
-                                                }
-                                              },
-                                              onToggleFullscreen: () =>
-                                                  _enterFullscreenLandscape(
-                                                    tvState,
-                                                  ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                              ),
-                            ],
-                          )
-                        : Row(
-                            children: [
-                              // Col 1: Groups / Categories
-                              _buildGroupsColumn(
-                                context,
-                                tvState,
-                                width: AppPlatform.isAndroidTV ? 185 : 210,
-                              ),
-
-                              const VerticalDivider(
-                                color: TvTheme.borderSubtle,
-                                width: 1,
-                              ),
-
-                              // Col 2: Channel List
-                              _buildChannelsColumn(
-                                context,
-                                tvState,
-                                width: AppPlatform.isAndroidTV ? 290 : 360,
-                                isMobile: false,
-                              ),
-
-                              // Col 3: EPG Details & Schedule
-                              Expanded(
-                                child: EpgDetailPanel(
-                                  channel: tvState.isSelectedPlaylistLocked
-                                      ? null
-                                      : tvState.selectedChannel,
-                                  currentProgram:
-                                      tvState.isSelectedPlaylistLocked
-                                      ? null
-                                      : tvState.currentProgram,
-                                  upcomingPrograms:
-                                      tvState.isSelectedPlaylistLocked
-                                      ? const []
-                                      : tvState.upcomingPrograms,
-                                  onToggleFavorite: () {
-                                    if (tvState.selectedChannel != null) {
-                                      tvState.toggleFavorite(
-                                        tvState.selectedChannel!,
-                                      );
-                                    }
-                                  },
-                                  onToggleFullscreen: () =>
-                                      _enterFullscreenLandscape(tvState),
+                    // VIEW MODE: QUICK OVERLAY vs FULL EPG GRID vs BOTTOM SCROLL LIST
+                    Expanded(
+                      child: tvState.viewMode == TvViewMode.epgGrid
+                          ? EpgGridView(tvState: tvState)
+                          : tvState.viewMode == TvViewMode.bottomScrollList
+                          ? Column(
+                              children: [
+                                const Spacer(),
+                                BottomChannelScrollListWidget(
+                                  tvState: tvState,
+                                  isStandalone: true,
                                 ),
-                              ),
-                            ],
-                          ),
-                  ),
-                ],
+                              ],
+                            )
+                          : (isTablet || isMobile)
+                          ? Column(
+                              children: [
+                                // Mobile / Tablet Category Chips Row
+                                _buildMobileCategoriesRow(context, tvState),
+
+                                const Divider(
+                                  color: TvTheme.borderSubtle,
+                                  height: 1,
+                                ),
+
+                                Expanded(
+                                  child: isMobile
+                                      ? _buildChannelsColumn(
+                                          context,
+                                          tvState,
+                                          isMobile: true,
+                                        )
+                                      : Row(
+                                          children: [
+                                            // Channels Column
+                                            _buildChannelsColumn(
+                                              context,
+                                              tvState,
+                                              width: 330,
+                                              isMobile: false,
+                                            ),
+
+                                            const VerticalDivider(
+                                              color: TvTheme.borderSubtle,
+                                              width: 1,
+                                            ),
+
+                                            // EPG Details & Schedule
+                                            Expanded(
+                                              child: EpgDetailPanel(
+                                                channel:
+                                                    tvState
+                                                        .isSelectedPlaylistLocked
+                                                    ? null
+                                                    : tvState.selectedChannel,
+                                                currentProgram:
+                                                    tvState
+                                                        .isSelectedPlaylistLocked
+                                                    ? null
+                                                    : tvState.currentProgram,
+                                                upcomingPrograms:
+                                                    tvState
+                                                        .isSelectedPlaylistLocked
+                                                    ? const []
+                                                    : tvState.upcomingPrograms,
+                                                onToggleFavorite: () {
+                                                  if (tvState.selectedChannel !=
+                                                      null) {
+                                                    tvState.toggleFavorite(
+                                                      tvState.selectedChannel!,
+                                                    );
+                                                  }
+                                                },
+                                                onToggleFullscreen: () =>
+                                                    _enterFullscreenLandscape(
+                                                      tvState,
+                                                    ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                ),
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                // Col 1: Groups / Categories
+                                _buildGroupsColumn(
+                                  context,
+                                  tvState,
+                                  width: AppPlatform.isAndroidTV ? 185 : 210,
+                                ),
+
+                                const VerticalDivider(
+                                  color: TvTheme.borderSubtle,
+                                  width: 1,
+                                ),
+
+                                // Col 2: Channel List
+                                _buildChannelsColumn(
+                                  context,
+                                  tvState,
+                                  width: AppPlatform.isAndroidTV ? 290 : 360,
+                                  isMobile: false,
+                                ),
+
+                                // Col 3: EPG Details & Schedule
+                                Expanded(
+                                  child: EpgDetailPanel(
+                                    channel: tvState.isSelectedPlaylistLocked
+                                        ? null
+                                        : tvState.selectedChannel,
+                                    currentProgram:
+                                        tvState.isSelectedPlaylistLocked
+                                        ? null
+                                        : tvState.currentProgram,
+                                    upcomingPrograms:
+                                        tvState.isSelectedPlaylistLocked
+                                        ? const []
+                                        : tvState.upcomingPrograms,
+                                    onToggleFavorite: () {
+                                      if (tvState.selectedChannel != null) {
+                                        tvState.toggleFavorite(
+                                          tvState.selectedChannel!,
+                                        );
+                                      }
+                                    },
+                                    onToggleFullscreen: () =>
+                                        _enterFullscreenLandscape(tvState),
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
               ),
-            ),
           ],
 
           // 3. FLOATING PiP WINDOW (when browsing guide in PiP mode)
@@ -1593,7 +1814,37 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
 
           // 5. ON-SCREEN DISPLAY (OSD) IN FULLSCREEN MODE (Desktop / TV / Tablet)
-          if (!isMobile &&
+          // On Android TV, keep PlayerControlsOsd mounted inside AnimatedOpacity +
+          // IgnorePointer + FocusScope so FocusNodes are never destroyed when hidden.
+          if (AppPlatform.isAndroidTV &&
+              !tvState.isEpgOverlayVisible &&
+              !tvState.showBottomChannelList &&
+              !_hasPlayerError)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: AnimatedOpacity(
+                opacity: _showOsdInFullscreen ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 180),
+                child: IgnorePointer(
+                  ignoring: !_showOsdInFullscreen,
+                  child: FocusScope(
+                    canRequestFocus: _showOsdInFullscreen,
+                    child: PlayerControlsOsd(
+                      channel: tvState.activePlayingChannel,
+                      currentProgram: tvState.currentProgram,
+                      tvState: tvState,
+                      primaryPlayPauseFocusNode: _primaryPlayPauseFocusNode,
+                      onUserInteraction: () => _triggerOsd(),
+                      onOpenGuide: () => _exitFullscreenPortrait(tvState),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else if (!AppPlatform.isAndroidTV &&
+              !isMobile &&
               !tvState.isEpgOverlayVisible &&
               _showOsdInFullscreen &&
               !tvState.showBottomChannelList &&
@@ -1628,6 +1879,24 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                 valueColor: const AlwaysStoppedAnimation<Color>(
                   TvTheme.primaryAccent,
                 ),
+              ),
+            ),
+
+          // 5.2 D-PAD UP/DOWN CHANNEL PREVIEW BANNER (Press OK to switch)
+          if (!isMobile &&
+              !tvState.isEpgOverlayVisible &&
+              !_showOsdInFullscreen &&
+              !tvState.showBottomChannelList &&
+              !_hasPlayerError &&
+              _previewChannel != null)
+            Positioned(
+              left: 32,
+              right: 32,
+              bottom: 28,
+              child: _buildChannelPreviewBanner(
+                context,
+                tvState,
+                _previewChannel!,
               ),
             ),
 
@@ -1727,6 +1996,163 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           //     ),
           //   ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildChannelPreviewBanner(
+    BuildContext context,
+    TvStateProvider tvState,
+    Channel preview,
+  ) {
+    final liveProgram = tvState.getLiveProgramForChannel(preview);
+    final isCurrentlyPlaying = tvState.activePlayingChannel?.id == preview.id;
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => _confirmPreviewChannel(tvState),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              decoration: BoxDecoration(
+                color: const Color(0xEE12151F),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: TvTheme.primaryAccent, width: 1.8),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.75),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      color: TvTheme.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: TvTheme.borderSubtle),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: preview.logoUrl != null
+                        ? CachedLogoImage(
+                            url: preview.logoUrl!,
+                            fit: BoxFit.contain,
+                            fallback: const Icon(
+                              Icons.live_tv_rounded,
+                              color: TvTheme.primaryAccent,
+                              size: 26,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.live_tv_rounded,
+                            color: TvTheme.primaryAccent,
+                            size: 26,
+                          ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: TvTheme.primary,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                '#${preview.channelNumber}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                preview.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          liveProgram != null
+                              ? 'Now: ${liveProgram.title}'
+                              : (preview.groupName ??
+                                    (preview.isVod ? 'VOD' : 'Live TV')),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: TvTheme.textMuted,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isCurrentlyPlaying
+                          ? TvTheme.surfaceElevated
+                          : TvTheme.primary,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isCurrentlyPlaying
+                              ? Icons.check_circle_rounded
+                              : Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          isCurrentlyPlaying ? 'Playing' : 'Press OK',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2168,10 +2594,13 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             child: SizedBox(
               height: 38,
-              child: TextField(
+              child: TvAdaptiveTextField(
                 controller: _searchController,
                 focusNode: _searchFocusNode,
-                onTapOutside: (_) => _searchFocusNode.unfocus(),
+                textInputAction: TextInputAction.search,
+                onTapOutside: AppPlatform.isAndroidTV
+                    ? null
+                    : (_) => _searchFocusNode.unfocus(),
                 onChanged: (val) => tvState.setSearchQuery(val),
                 decoration: InputDecoration(
                   hintText: 'Search channels or genres...',
@@ -2279,12 +2708,16 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           Expanded(
             child: SizedBox(
               height: 34,
-              child: TextField(
+              child: TvAdaptiveTextField(
                 controller: _searchController,
                 focusNode: _searchFocusNode,
-                onTapOutside: (_) => _searchFocusNode.unfocus(),
+                textInputAction: TextInputAction.search,
+                onTapOutside: AppPlatform.isAndroidTV
+                    ? null
+                    : (_) => _searchFocusNode.unfocus(),
                 onChanged: (val) => tvState.setSearchQuery(val),
                 style: const TextStyle(fontSize: 12.5, color: Colors.white),
+                borderRadius: 18,
                 decoration: InputDecoration(
                   hintText: 'Search channels or genres...',
                   hintStyle: const TextStyle(
@@ -2327,10 +2760,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(18),
-                    borderSide: const BorderSide(
-                      color: Colors.white,
-                      width: 2,
-                    ),
+                    borderSide: const BorderSide(color: Colors.white, width: 2),
                   ),
                 ),
               ),
@@ -3135,9 +3565,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  tvState.showChannelNumbers
-                      ? '#${channel.channelNumber}'
-                      : '',
+                  tvState.showChannelNumbers ? '#${channel.channelNumber}' : '',
                   style: const TextStyle(
                     fontSize: 10,
                     color: TvTheme.textMuted,

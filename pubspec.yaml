@@ -64,6 +64,9 @@ dependencies:
   volume_controller: ^3.7.1
   toastification: ^3.2.2
   device_info_plus: ^13.3.0
+  flutter_keyboard_visibility: ^7.0.1
+  custom_tv_text_field: ^1.0.9
+  android_tv_text_field: ^1.0.0
 
 dev_dependencies:
   flutter_test:

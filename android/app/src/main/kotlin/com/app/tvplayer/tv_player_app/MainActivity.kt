@@ -54,6 +54,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private var installReceiverRegistered = false
+    private var pendingInstallResult: MethodChannel.Result? = null
 
     private val packageInstallReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -72,8 +73,23 @@ class MainActivity : FlutterFragmentActivity() {
                     confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     try {
                         startActivity(confirmIntent)
-                    } catch (_: Exception) {}
+                        pendingInstallResult?.success("STARTED")
+                        pendingInstallResult = null
+                        return
+                    } catch (e: Exception) {
+                        pendingInstallResult?.error("INSTALL_FAILED", e.message, null)
+                        pendingInstallResult = null
+                        return
+                    }
                 }
+            } else if (status == PackageInstaller.STATUS_SUCCESS) {
+                pendingInstallResult?.success("STARTED")
+                pendingInstallResult = null
+            } else {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                    ?: "PackageInstaller failed (status=$status)"
+                pendingInstallResult?.error("INSTALL_FAILED", msg, null)
+                pendingInstallResult = null
             }
         }
     }
@@ -125,6 +141,12 @@ class MainActivity : FlutterFragmentActivity() {
                             return@setMethodCallHandler
                         }
 
+                        val isTv = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                        if (isTv) {
+                            installWithPackageInstaller(file, result)
+                            return@setMethodCallHandler
+                        }
+
                         val apkUri = FileProvider.getUriForFile(
                             this,
                             "$packageName.fileprovider",
@@ -136,7 +158,6 @@ class MainActivity : FlutterFragmentActivity() {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                            putExtra(Intent.EXTRA_RETURN_RESULT, true)
                         }
                         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(apkUri, "application/vnd.android.package-archive")
@@ -148,9 +169,10 @@ class MainActivity : FlutterFragmentActivity() {
                             tryStartInstallIntent(viewIntent)
 
                         if (!launched) {
-                            installWithPackageInstaller(file)
+                            installWithPackageInstaller(file, result)
+                        } else {
+                            result.success("STARTED")
                         }
-                        result.success("STARTED")
                     } catch (e: Exception) {
                         result.error("INSTALL_FAILED", e.message, null)
                     }
@@ -557,7 +579,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun installWithPackageInstaller(file: File) {
+    private fun installWithPackageInstaller(file: File, result: MethodChannel.Result) {
         if (!installReceiverRegistered) {
             val filter = IntentFilter(ACTION_PACKAGE_INSTALL_RESULT)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -568,6 +590,7 @@ class MainActivity : FlutterFragmentActivity() {
             installReceiverRegistered = true
         }
 
+        pendingInstallResult = result
         val packageInstaller = packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL
