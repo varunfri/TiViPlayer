@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/channel.dart';
+import 'playlist_parser.dart';
 
 class XtreamService {
   final String serverUrl;
@@ -287,6 +288,9 @@ class XtreamService {
                     streamUrl: cmd,
                     logoUrl: (logo != null && logo.isNotEmpty) ? logo : null,
                     isLive: false,
+                    addedDate: PlaylistParser.parseFlexibleDate(
+                      item['added']?.toString(),
+                    ),
                   ),
                 );
           }
@@ -383,6 +387,9 @@ class XtreamService {
             logoUrl: (logo != null && logo.isNotEmpty) ? logo : null,
             tvgId: tvgId,
             isLive: true,
+            addedDate: PlaylistParser.parseFlexibleDate(
+              item['added']?.toString(),
+            ),
           );
 
           groupedChannels.putIfAbsent(groupName, () => []).add(channel);
@@ -460,6 +467,9 @@ class XtreamService {
                   streamUrl: streamUrl,
                   logoUrl: (logo != null && logo.isNotEmpty) ? logo : null,
                   isLive: false,
+                  addedDate: PlaylistParser.parseFlexibleDate(
+                    (item['added'] ?? item['releaseDate'])?.toString(),
+                  ),
                 ),
               );
         }

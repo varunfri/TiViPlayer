@@ -166,6 +166,7 @@ class PlaylistParser {
     String? currentDrmLicenseUrl;
     String? currentDrmHeaders;
     int currentDuration = -1;
+    DateTime? currentAddedDate;
     int channelIndex = 1;
 
     for (int i = 0; i < lines.length; i++) {
@@ -233,6 +234,7 @@ class PlaylistParser {
         } else {
           currentName = 'Channel $channelIndex';
         }
+        currentAddedDate = _extractDateFromExtinf(line, currentName);
       } else if (line.toUpperCase().startsWith('#KODIPROP:')) {
         // Extract Kodi InputStream.adaptive DRM directives
         final propContent = line.substring(10).trim();
@@ -302,6 +304,7 @@ class PlaylistParser {
             drmHeaders: currentDrmHeaders,
             isLive: isLive,
             durationSeconds: currentDuration >= 0 ? currentDuration : null,
+            addedDate: currentAddedDate,
           );
 
           groups.putIfAbsent(currentGroup, () => []).add(channel);
@@ -313,6 +316,7 @@ class PlaylistParser {
         currentTvgId = null;
         currentGroup = 'General';
         currentDrmType = null;
+        currentAddedDate = null;
         currentDrmLicenseUrl = null;
         currentDrmHeaders = null;
         currentDuration = -1;
@@ -570,5 +574,102 @@ class PlaylistParser {
     }
 
     return programs;
+  }
+
+  /// Parses common date strings (ISO-8601, YYYY-MM-DD, DD-MM-YYYY, epoch seconds/ms, or 4-digit year).
+  static DateTime? parseFlexibleDate(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    // 1. Epoch seconds (10 digits) or milliseconds (13 digits)
+    if (RegExp(r'^\d{10,13}$').hasMatch(trimmed)) {
+      final val = int.tryParse(trimmed);
+      if (val != null && val > 0) {
+        return DateTime.fromMillisecondsSinceEpoch(
+          trimmed.length == 10 ? val * 1000 : val,
+        );
+      }
+    }
+
+    // 2. ISO-8601 / YYYY-MM-DD
+    final iso = DateTime.tryParse(trimmed);
+    if (iso != null) return iso;
+
+    // 3. DD-MM-YYYY or DD/MM/YYYY or YYYY/MM/DD
+    final dmyMatch = RegExp(
+      r'^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$',
+    ).firstMatch(trimmed);
+    if (dmyMatch != null) {
+      final d = int.tryParse(dmyMatch.group(1)!);
+      final m = int.tryParse(dmyMatch.group(2)!);
+      final y = int.tryParse(dmyMatch.group(3)!);
+      if (d != null &&
+          m != null &&
+          y != null &&
+          m >= 1 &&
+          m <= 12 &&
+          d >= 1 &&
+          d <= 31) {
+        return DateTime(y, m, d);
+      }
+    }
+
+    final ymdSlash = RegExp(
+      r'^(\d{4})[-/](\d{1,2})[-/](\d{1,2})',
+    ).firstMatch(trimmed);
+    if (ymdSlash != null) {
+      final y = int.tryParse(ymdSlash.group(1)!);
+      final m = int.tryParse(ymdSlash.group(2)!);
+      final d = int.tryParse(ymdSlash.group(3)!);
+      if (d != null &&
+          m != null &&
+          y != null &&
+          m >= 1 &&
+          m <= 12 &&
+          d >= 1 &&
+          d <= 31) {
+        return DateTime(y, m, d);
+      }
+    }
+
+    // 4. Standalone 4-digit year (e.g. 1990..2099)
+    final yearMatch = RegExp(r'^(19|20)\d{2}$').firstMatch(trimmed);
+    if (yearMatch != null) {
+      final y = int.tryParse(trimmed);
+      if (y != null) return DateTime(y, 1, 1);
+    }
+
+    return null;
+  }
+
+  static DateTime? _extractDateFromExtinf(String extinfLine, String title) {
+    // Check common M3U date attributes first
+    final attrRegex = RegExp(
+      r'(?:tvg-date|release-date|publish-date|added|date|tvg-year|year)="([^"]+)"',
+      caseSensitive: false,
+    );
+    for (final match in attrRegex.allMatches(extinfLine)) {
+      final parsed = parseFlexibleDate(match.group(1));
+      if (parsed != null) return parsed;
+    }
+
+    // Fallback: date in title like 2025-12-24 or (2025)
+    final titleDateMatch = RegExp(
+      r'\b((?:19|20)\d{2}[-/]\d{1,2}[-/]\d{1,2})\b',
+    ).firstMatch(title);
+    if (titleDateMatch != null) {
+      final parsed = parseFlexibleDate(titleDateMatch.group(1));
+      if (parsed != null) return parsed;
+    }
+
+    final titleYearMatch = RegExp(
+      r'[\(\[]\s*((?:19|20)\d{2})\s*[\)\]]',
+    ).firstMatch(title);
+    if (titleYearMatch != null) {
+      return parseFlexibleDate(titleYearMatch.group(1));
+    }
+
+    return null;
   }
 }

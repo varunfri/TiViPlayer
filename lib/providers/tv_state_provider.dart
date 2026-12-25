@@ -29,7 +29,15 @@ enum TvContentFilter { all, live, movies, series }
 
 enum MobilePlayerEngine { auto, libmpv, exoPlayer }
 
-enum ChannelSortMode { defaultOrder, nameAsc, nameDesc, numberAsc }
+enum ChannelSortMode {
+  defaultOrder,
+  nameAsc,
+  nameDesc,
+  numberAsc,
+  newestFirst,
+  oldestFirst,
+  customDate,
+}
 
 enum VideoScaleMode {
   cover,
@@ -99,6 +107,7 @@ class TvStateProvider extends ChangeNotifier {
   AppUpdateInfo? _availableUpdate;
   String _appVersion = '1.0.0';
   ChannelSortMode _channelSortMode = ChannelSortMode.defaultOrder;
+  DateTime? _customSortDate;
   bool _isChannelGridView = false;
   DateTime? _lastSavedPositionAt;
   Map<String, String> _persistedSettings = {};
@@ -260,6 +269,7 @@ class TvStateProvider extends ChangeNotifier {
   AppUpdateInfo? get availableUpdate => _availableUpdate;
   String get appVersion => _appVersion;
   ChannelSortMode get channelSortMode => _channelSortMode;
+  DateTime? get customSortDate => _customSortDate;
   bool get isChannelGridView => _isChannelGridView;
 
   bool isPlaylistLocked(int? playlistId) =>
@@ -758,10 +768,25 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   void setChannelSortMode(ChannelSortMode mode) {
-    if (_channelSortMode == mode) return;
+    if (_channelSortMode == mode && mode != ChannelSortMode.customDate) return;
     _channelSortMode = mode;
     _persistedSettings['channel_sort_mode'] = mode.name;
     _db.saveSetting('channel_sort_mode', mode.name).ignore();
+    _applyChannelSort();
+    notifyListeners();
+  }
+
+  void setCustomSortDate(DateTime? date) {
+    _customSortDate = date;
+    if (date != null) {
+      _channelSortMode = ChannelSortMode.customDate;
+      _persistedSettings['channel_sort_mode'] = _channelSortMode.name;
+      _persistedSettings['custom_sort_date'] = date.toIso8601String();
+      _db.saveSettings({
+        'channel_sort_mode': _channelSortMode.name,
+        'custom_sort_date': date.toIso8601String(),
+      }).ignore();
+    }
     _applyChannelSort();
     notifyListeners();
   }
@@ -792,6 +817,58 @@ class TvStateProvider extends ChangeNotifier {
         break;
       case ChannelSortMode.numberAsc:
         _channels.sort((a, b) => a.channelNumber.compareTo(b.channelNumber));
+        break;
+      case ChannelSortMode.newestFirst:
+        _channels.sort((a, b) {
+          final da = a.addedDate;
+          final db = b.addedDate;
+          if (da == null && db == null) {
+            return a.sortOrder.compareTo(b.sortOrder);
+          }
+          if (da == null) return 1;
+          if (db == null) return -1;
+          final cmp = db.compareTo(da);
+          return cmp != 0 ? cmp : a.sortOrder.compareTo(b.sortOrder);
+        });
+        break;
+      case ChannelSortMode.oldestFirst:
+        _channels.sort((a, b) {
+          final da = a.addedDate;
+          final db = b.addedDate;
+          if (da == null && db == null) {
+            return a.sortOrder.compareTo(b.sortOrder);
+          }
+          if (da == null) return 1;
+          if (db == null) return -1;
+          final cmp = da.compareTo(db);
+          return cmp != 0 ? cmp : a.sortOrder.compareTo(b.sortOrder);
+        });
+        break;
+      case ChannelSortMode.customDate:
+        final target = _customSortDate;
+        if (target == null) {
+          _channels.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+          break;
+        }
+        final targetDay = DateTime(target.year, target.month, target.day);
+        _channels.sort((a, b) {
+          final da = a.addedDate;
+          final db = b.addedDate;
+          if (da == null && db == null) {
+            return a.sortOrder.compareTo(b.sortOrder);
+          }
+          if (da == null) return 1;
+          if (db == null) return -1;
+          final aDay = DateTime(da.year, da.month, da.day);
+          final bDay = DateTime(db.year, db.month, db.day);
+          final aExact = aDay == targetDay;
+          final bExact = bDay == targetDay;
+          if (aExact != bExact) return aExact ? -1 : 1;
+          final aDiff = aDay.difference(targetDay).abs();
+          final bDiff = bDay.difference(targetDay).abs();
+          final cmp = aDiff.compareTo(bDiff);
+          return cmp != 0 ? cmp : b.addedDate!.compareTo(a.addedDate!);
+        });
         break;
     }
   }

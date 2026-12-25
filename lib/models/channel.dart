@@ -17,6 +17,7 @@ class Channel {
   final String? drmHeaders; // JSON-encoded key-value headers
   final bool isLive;
   final int? durationSeconds;
+  final DateTime? addedDate;
 
   Channel({
     this.id,
@@ -37,6 +38,7 @@ class Channel {
     this.drmHeaders,
     this.isLive = true,
     this.durationSeconds,
+    this.addedDate,
   });
 
   bool get isVod => !isLive;
@@ -138,6 +140,7 @@ class Channel {
       'drm_headers': drmHeaders,
       'is_live': isLive ? 1 : 0,
       'duration_seconds': durationSeconds,
+      'added_date': addedDate?.millisecondsSinceEpoch,
     };
   }
 
@@ -161,6 +164,9 @@ class Channel {
       drmHeaders: map['drm_headers'] as String?,
       isLive: map['is_live'] == null ? true : (map['is_live'] as int) == 1,
       durationSeconds: map['duration_seconds'] as int?,
+      addedDate: map['added_date'] is int
+          ? DateTime.fromMillisecondsSinceEpoch(map['added_date'] as int)
+          : null,
     );
   }
 
@@ -183,6 +189,7 @@ class Channel {
     String? drmHeaders,
     bool? isLive,
     int? durationSeconds,
+    DateTime? addedDate,
   }) {
     return Channel(
       id: id ?? this.id,
@@ -203,6 +210,7 @@ class Channel {
       drmHeaders: drmHeaders ?? this.drmHeaders,
       isLive: isLive ?? this.isLive,
       durationSeconds: durationSeconds ?? this.durationSeconds,
+      addedDate: addedDate ?? this.addedDate,
     );
   }
 }

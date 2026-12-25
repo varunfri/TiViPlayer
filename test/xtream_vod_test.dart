@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tv_player_app/models/channel.dart';
 import 'package:tv_player_app/services/playback_classifier.dart';
+import 'package:tv_player_app/services/playlist_parser.dart';
 import 'package:tv_player_app/services/xtream_service.dart';
 
 void main() {
@@ -216,6 +217,23 @@ void main() {
           ),
           isTrue,
         );
+      },
+    );
+
+    test(
+      'PlaylistParser extracts M3U date attributes into Channel.addedDate',
+      () {
+        const m3u = '''#EXTM3U
+#EXTINF:-1 tvg-id="m1" tvg-date="2025-12-24" group-title="Movies",Latest Movie
+http://cdn.test/movie/latest.mp4
+#EXTINF:-1 tvg-id="m2" added="2024-05-10" group-title="Movies",Older Movie
+http://cdn.test/movie/older.mp4
+''';
+        final bundle = PlaylistParser.parseM3uWithMetadata(m3u);
+        final movies = bundle.groups['Movies']!;
+        expect(movies.length, 2);
+        expect(movies[0].addedDate, DateTime(2025, 12, 24));
+        expect(movies[1].addedDate, DateTime(2024, 5, 10));
       },
     );
   });

@@ -42,6 +42,9 @@ class DatabaseService {
       version: 3,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
+      onOpen: (db) async {
+        await _ensureColumnExists(db, 'channels', 'added_date', 'INTEGER');
+      },
     );
   }
 
@@ -76,6 +79,7 @@ class DatabaseService {
         'last_epg_sync',
         'INTEGER DEFAULT 0',
       );
+      await _ensureColumnExists(db, 'channels', 'added_date', 'INTEGER');
       await _createAuxiliaryTables(db);
     }
   }
@@ -173,6 +177,7 @@ class DatabaseService {
         drm_headers TEXT,
         is_live INTEGER DEFAULT 1,
         duration_seconds INTEGER DEFAULT -1,
+        added_date INTEGER,
         FOREIGN KEY (playlist_id) REFERENCES playlists (id) ON DELETE CASCADE,
         FOREIGN KEY (group_id) REFERENCES channel_groups (id) ON DELETE CASCADE
       )
@@ -589,6 +594,7 @@ class DatabaseService {
             'drm_headers': ch.drmHeaders,
             'is_live': ch.isLive ? 1 : 0,
             'duration_seconds': ch.durationSeconds ?? -1,
+            'added_date': ch.addedDate?.millisecondsSinceEpoch,
           });
         }
         await batch.commit(noResult: true);
@@ -667,6 +673,7 @@ class DatabaseService {
             'drm_headers': ch.drmHeaders,
             'is_live': ch.isLive ? 1 : 0,
             'duration_seconds': ch.durationSeconds ?? -1,
+            'added_date': ch.addedDate?.millisecondsSinceEpoch,
           });
           totalInserted++;
         }

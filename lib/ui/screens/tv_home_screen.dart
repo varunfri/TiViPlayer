@@ -3597,6 +3597,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     required bool isMobile,
   }) {
     final isSorted = tvState.channelSortMode != ChannelSortMode.defaultOrder;
+    final customDate = tvState.customSortDate;
+    final customLabel = customDate != null
+        ? 'Date (${customDate.year}-${customDate.month.toString().padLeft(2, '0')}-${customDate.day.toString().padLeft(2, '0')})'
+        : 'Custom Date...';
     return PopupMenuButton<ChannelSortMode>(
       padding: EdgeInsets.zero,
       constraints: isMobile
@@ -3613,13 +3617,31 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         borderRadius: BorderRadius.circular(12),
         side: const BorderSide(color: TvTheme.borderSubtle),
       ),
-      onSelected: (mode) => tvState.setChannelSortMode(mode),
+      onSelected: (mode) async {
+        if (mode == ChannelSortMode.customDate) {
+          final now = DateTime.now();
+          final picked = await showDatePicker(
+            context: context,
+            initialDate: tvState.customSortDate ?? now,
+            firstDate: DateTime(1950),
+            lastDate: DateTime(now.year + 2),
+          );
+          if (picked != null) {
+            tvState.setCustomSortDate(picked);
+          }
+        } else {
+          tvState.setChannelSortMode(mode);
+        }
+      },
       itemBuilder: (ctx) => [
-        for (final entry in const [
+        for (final entry in [
           (ChannelSortMode.defaultOrder, 'Default Order'),
           (ChannelSortMode.nameAsc, 'Name (A → Z)'),
           (ChannelSortMode.nameDesc, 'Name (Z → A)'),
           (ChannelSortMode.numberAsc, 'Channel Number'),
+          (ChannelSortMode.newestFirst, 'Newest First'),
+          (ChannelSortMode.oldestFirst, 'Oldest First'),
+          (ChannelSortMode.customDate, customLabel),
         ])
           PopupMenuItem(
             value: entry.$1,
