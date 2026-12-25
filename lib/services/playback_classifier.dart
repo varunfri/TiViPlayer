@@ -31,24 +31,11 @@ class PlaybackClassifier {
   }) {
     if (manifestIsVod != null) return manifestIsVod;
 
-    // Live HLS sliding windows often report 10s-300s durations while buffering;
-    // only treat an unprobed stream as VOD by duration alone if >= 10 minutes.
-    if (playbackDuration >= const Duration(minutes: 10)) return true;
-
     if (channel != null) {
       if (channel.isVod) return true;
-      final grp = (channel.groupName ?? '').toLowerCase();
-      final name = channel.name.toLowerCase();
       final url = channel.streamUrl.toLowerCase();
       final path = (Uri.tryParse(url)?.path ?? url).toLowerCase();
-      if (grp.contains('vod') ||
-          grp.contains('movie') ||
-          grp.contains('series') ||
-          grp.contains('cinema') ||
-          grp.contains('films')) {
-        return true;
-      }
-      if (name.contains('vod') ||
+      final isDirectVodFile =
           path.contains('/movie/') ||
           path.contains('/series/') ||
           path.contains('/vod/') ||
@@ -57,10 +44,33 @@ class PlaybackClassifier {
           path.endsWith('.avi') ||
           path.endsWith('.mov') ||
           path.endsWith('.m4v') ||
-          path.endsWith('.webm')) {
+          path.endsWith('.webm');
+      if (isDirectVodFile) return true;
+
+      // Xtream Live TV streams (/live/ or .ts) in categories like "Movies"
+      // must remain Live TV and not be reclassified as VOD by group name or duration.
+      final isExplicitLiveUrl = path.contains('/live/') || path.endsWith('.ts');
+      if (channel.isLive && isExplicitLiveUrl) {
+        return false;
+      }
+
+      final grp = (channel.groupName ?? '').toLowerCase();
+      final name = channel.name.toLowerCase();
+      if (grp.contains('vod') ||
+          grp.contains('movie') ||
+          grp.contains('series') ||
+          grp.contains('cinema') ||
+          grp.contains('films')) {
+        return true;
+      }
+      if (name.contains('vod')) {
         return true;
       }
     }
+
+    // Live HLS sliding windows often report 10s-300s durations while buffering;
+    // only treat an unprobed stream as VOD by duration alone if >= 10 minutes.
+    if (playbackDuration >= const Duration(minutes: 10)) return true;
 
     if (playlist != null) {
       final plName = playlist.name.toLowerCase();

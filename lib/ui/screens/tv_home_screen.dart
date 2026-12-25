@@ -45,6 +45,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   final GlobalKey _playerGlobalKey = GlobalKey();
 
   bool _showOsdInFullscreen = false;
+  double? _channelsPaneWidth;
+  bool _isResizingChannelsPane = false;
   bool _isMobileSearchOpen = false;
   int _mobileNavIndex =
       0; // 0: Playlists, 1: Channels, 2: Guide, 3: Favorites, 4: DVR
@@ -109,6 +111,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   }
 
   Future<void> _enterFullscreenLandscape(TvStateProvider tvState) async {
+    if (tvState.activePlayingChannel == null &&
+        tvState.selectedChannel != null) {
+      tvState.playChannel(tvState.selectedChannel!);
+    } else if (tvState.activePlayingChannel != null && !tvState.isPlaying) {
+      tvState.resumePlayback();
+    }
     if (tvState.isEpgOverlayVisible) {
       tvState.toggleEpgOverlay();
     }
@@ -1586,6 +1594,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: () {
+                  if (!tvState.isPlaying &&
+                      tvState.activePlayingChannel != null) {
+                    tvState.playOrPause();
+                    _triggerOsd();
+                    return;
+                  }
                   if (_showOsdInFullscreen) {
                     _osdHideTimer?.cancel();
                     setState(() => _showOsdInFullscreen = false);
@@ -1746,13 +1760,79 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                                   width: 1,
                                 ),
 
-                                // Col 2: Channel List
-                                _buildChannelsColumn(
-                                  context,
-                                  tvState,
-                                  width: AppPlatform.isAndroidTV ? 290 : 360,
-                                  isMobile: false,
-                                ),
+                                // Col 2: Resizable Channel List / Grid
+                                ...() {
+                                  final minW = 220.0;
+                                  final maxW = (size.width - 420.0).clamp(
+                                    300.0,
+                                    size.width * 0.65,
+                                  );
+                                  final channelsWidth =
+                                      (_channelsPaneWidth ??
+                                              (AppPlatform.isAndroidTV
+                                                  ? 290.0
+                                                  : 360.0))
+                                          .clamp(minW, maxW);
+                                  return [
+                                    _buildChannelsColumn(
+                                      context,
+                                      tvState,
+                                      width: channelsWidth,
+                                      isMobile: false,
+                                    ),
+                                    MouseRegion(
+                                      cursor: SystemMouseCursors.resizeColumn,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onHorizontalDragStart: (_) => setState(
+                                          () => _isResizingChannelsPane = true,
+                                        ),
+                                        onHorizontalDragUpdate: (details) {
+                                          setState(() {
+                                            _channelsPaneWidth =
+                                                (channelsWidth +
+                                                        details.delta.dx)
+                                                    .clamp(minW, maxW);
+                                          });
+                                        },
+                                        onHorizontalDragEnd: (_) => setState(
+                                          () => _isResizingChannelsPane = false,
+                                        ),
+                                        onDoubleTap: () => setState(
+                                          () => _channelsPaneWidth = null,
+                                        ),
+                                        child: Container(
+                                          width: 10,
+                                          color: Colors.transparent,
+                                          child: Stack(
+                                            alignment: Alignment.center,
+                                            children: [
+                                              Container(
+                                                width: _isResizingChannelsPane
+                                                    ? 2
+                                                    : 1,
+                                                color: _isResizingChannelsPane
+                                                    ? TvTheme.primaryAccent
+                                                    : TvTheme.borderSubtle,
+                                              ),
+                                              Container(
+                                                width: 4,
+                                                height: 32,
+                                                decoration: BoxDecoration(
+                                                  color: _isResizingChannelsPane
+                                                      ? TvTheme.primaryAccent
+                                                      : Colors.white24,
+                                                  borderRadius:
+                                                      BorderRadius.circular(2),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ];
+                                }(),
 
                                 // Col 3: EPG Details & Schedule
                                 Expanded(
@@ -3010,6 +3090,55 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     );
   }
 
+  Widget _buildContentTypeFilterBar(
+    TvStateProvider tvState, {
+    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(12, 10, 12, 4),
+  }) {
+    const options = <(TvContentFilter, String)>[
+      (TvContentFilter.all, 'All'),
+      (TvContentFilter.live, 'Live TV'),
+      (TvContentFilter.movies, 'Movies'),
+      (TvContentFilter.series, 'Series'),
+    ];
+    return Padding(
+      padding: padding,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: options.map((opt) {
+          final isSelected = tvState.contentFilter == opt.$1;
+          return TvFocusable(
+            borderRadius: BorderRadius.circular(14),
+            focusBackgroundColor: TvTheme.surfaceFocus,
+            onTap: () => tvState.setContentFilter(opt.$1),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? TvTheme.primary
+                    : Colors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isSelected
+                      ? TvTheme.primaryAccent
+                      : TvTheme.borderSubtle,
+                ),
+              ),
+              child: Text(
+                opt.$2,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? Colors.white : Colors.white70,
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Widget _buildGroupsColumn(
     BuildContext context,
     TvStateProvider tvState, {
@@ -3023,8 +3152,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _buildContentTypeFilterBar(tvState),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             child: Text(
               'CATEGORIES',
               style: const TextStyle(
@@ -3124,77 +3254,103 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     BuildContext context,
     TvStateProvider tvState,
   ) {
-    if (tvState.isSelectedPlaylistLocked || tvState.groups.isEmpty) {
+    if (tvState.isSelectedPlaylistLocked) {
       return const SizedBox.shrink();
     }
 
-    return Container(
-      height: 44,
-      color: Colors.black.withValues(alpha: 0.25),
-      child: ListView.separated(
-        controller: _mobileCategoriesScrollController,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        itemCount: tvState.groups.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final group = tvState.groups[index];
-          final isSelected =
-              !tvState.isFavoritesOnly && tvState.selectedGroup?.id == group.id;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: double.infinity,
+          color: Colors.black.withValues(alpha: 0.25),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: _buildContentTypeFilterBar(
+              tvState,
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            ),
+          ),
+        ),
+        if (tvState.groups.isNotEmpty)
+          Container(
+            height: 44,
+            color: Colors.black.withValues(alpha: 0.25),
+            child: ListView.separated(
+              controller: _mobileCategoriesScrollController,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              itemCount: tvState.groups.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final group = tvState.groups[index];
+                final isSelected =
+                    !tvState.isFavoritesOnly &&
+                    tvState.selectedGroup?.id == group.id;
 
-          return TvFocusable(
-            borderRadius: BorderRadius.circular(16),
-            focusBackgroundColor: TvTheme.surfaceFocus,
-            onTap: () => tvState.selectGroup(group),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: isSelected ? TvTheme.primary : Colors.transparent,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isSelected
-                      ? TvTheme.primaryAccent
-                      : TvTheme.borderSubtle,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    group.name,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: isSelected
-                          ? FontWeight.bold
-                          : FontWeight.w500,
-                      color: isSelected ? Colors.white : TvTheme.textBright,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
+                return TvFocusable(
+                  borderRadius: BorderRadius.circular(16),
+                  focusBackgroundColor: TvTheme.surfaceFocus,
+                  onTap: () => tvState.selectGroup(group),
+                  child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1,
+                      horizontal: 10,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: isSelected ? Colors.white24 : Colors.black26,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '${group.channelCount}',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: isSelected ? Colors.white : TvTheme.textMuted,
+                      color: isSelected ? TvTheme.primary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isSelected
+                            ? TvTheme.primaryAccent
+                            : TvTheme.borderSubtle,
                       ),
                     ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          group.name,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                            color: isSelected
+                                ? Colors.white
+                                : TvTheme.textBright,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isSelected ? Colors.white24 : Colors.black26,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '${group.channelCount}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: isSelected
+                                  ? Colors.white
+                                  : TvTheme.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
+                );
+              },
             ),
-          );
-        },
-      ),
+          ),
+      ],
     );
   }
 

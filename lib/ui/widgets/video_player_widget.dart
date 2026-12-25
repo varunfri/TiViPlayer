@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -1336,7 +1335,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     final Color accentColor = errorInfo.color;
     final Color glowColor = errorInfo.glowColor;
     final bool isDrm = errorInfo.isDrm;
-    final bool isNoSignal = errorInfo.isNoSignal;
 
     final double width = constraints.maxWidth;
     final double height = constraints.maxHeight;
@@ -1695,68 +1693,31 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     }
 
     // ==========================================
-    // TIER 3: FULL SCREEN CINEMATIC UI (TV / DESKTOP)
+    // TIER 3: CLEAN MODERN STREAM ERROR UI (TV / DESKTOP)
     // ==========================================
     return Stack(
       children: [
-        // 1. Ambient Background Layer with Rich Radial Glow
+        // 1. Clean Dark Ambient Background
         Positioned.fill(
           child: IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
                 gradient: RadialGradient(
                   center: Alignment.center,
-                  radius: 1.25,
+                  radius: 1.15,
                   colors: [
-                    glowColor.withValues(alpha: isDrm ? 0.16 : 0.13),
-                    const Color(0xFF11141D),
-                    const Color(0xFF08090C),
-                    Colors.black,
+                    glowColor.withValues(alpha: 0.10),
+                    const Color(0xFF0E1018),
+                    const Color(0xFF08090D),
                   ],
-                  stops: const [0.0, 0.45, 0.85, 1.0],
+                  stops: const [0.0, 0.5, 1.0],
                 ),
               ),
             ),
           ),
         ),
 
-        // 2. High-Tech Background Graphic Pattern
-        // For DRM: Cyber Shield / Matrix Overlay
-        // For No Signal: Subtle Radar / Geometric Broadcast Waves
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Opacity(
-              opacity: 0.05,
-              child: CustomPaint(
-                painter: _BroadcastPatternPainter(
-                  isDrm: isDrm,
-                  isNoSignal: isNoSignal,
-                  accentColor: accentColor,
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        // 3. Optional Blurred Channel Logo Aura
-        if (channel?.logoUrl != null)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: Opacity(
-                opacity: 0.10,
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 65, sigmaY: 65),
-                  child: CachedLogoImage(
-                    url: channel!.logoUrl!,
-                    fit: BoxFit.cover,
-                    fallback: const SizedBox.shrink(),
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-        // 4. Main Responsive Glassmorphic Card
+        // 2. Main Clean Error Card
         Positioned.fill(
           child: Center(
             child: SingleChildScrollView(
@@ -1767,83 +1728,64 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
               child: Material(
                 type: MaterialType.transparency,
                 child: Container(
-                  constraints: BoxConstraints(maxWidth: isCompact ? 500 : 640),
+                  constraints: BoxConstraints(maxWidth: isCompact ? 420 : 480),
                   padding: EdgeInsets.symmetric(
-                    horizontal: isCompact ? 20 : 36,
-                    vertical: isCompact ? 20 : 32,
+                    horizontal: isCompact ? 20 : 28,
+                    vertical: isCompact ? 18 : 24,
                   ),
                   decoration: BoxDecoration(
-                    color: TvTheme.surfaceElevated.withValues(alpha: 0.88),
-                    borderRadius: BorderRadius.circular(22),
+                    color: TvTheme.surfaceElevated.withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                      color: accentColor.withValues(alpha: 0.45),
-                      width: 1.5,
+                      color: Colors.white.withValues(alpha: 0.10),
+                      width: 1,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: glowColor.withValues(alpha: 0.22),
-                        blurRadius: 36,
-                        spreadRadius: 2,
-                      ),
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.75),
-                        blurRadius: 30,
-                        offset: const Offset(0, 14),
+                        color: Colors.black.withValues(alpha: 0.65),
+                        blurRadius: 28,
+                        offset: const Offset(0, 12),
                       ),
                     ],
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // A. Top Pill & Group Header
+                      // A. Compact Status Pill
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          // Status Pill with Glowing Dot
                           Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: isCompact ? 10 : 14,
-                              vertical: isCompact ? 4 : 6,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: accentColor.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(20),
+                              color: accentColor.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(16),
                               border: Border.all(
-                                color: accentColor.withValues(alpha: 0.65),
-                                width: 1.2,
+                                color: accentColor.withValues(alpha: 0.45),
+                                width: 1,
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: glowColor.withValues(alpha: 0.25),
-                                  blurRadius: 10,
-                                ),
-                              ],
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Container(
-                                  width: 8,
-                                  height: 8,
+                                  width: 7,
+                                  height: 7,
                                   decoration: BoxDecoration(
                                     color: accentColor,
                                     shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: glowColor,
-                                        blurRadius: 8,
-                                        spreadRadius: 1,
-                                      ),
-                                    ],
                                   ),
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 7),
                                 Text(
                                   errorInfo.badge,
                                   style: TextStyle(
-                                    fontSize: isCompact ? 10.5 : 12,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 1.1,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.8,
                                     color: accentColor,
                                   ),
                                 ),
@@ -2908,69 +2850,5 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     }
 
     return Container(color: TvTheme.background);
-  }
-}
-
-class _BroadcastPatternPainter extends CustomPainter {
-  final bool isDrm;
-  final bool isNoSignal;
-  final Color accentColor;
-
-  const _BroadcastPatternPainter({
-    required this.isDrm,
-    required this.isNoSignal,
-    required this.accentColor,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = accentColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
-    final center = Offset(size.width / 2, size.height / 2);
-
-    if (isDrm) {
-      // High-tech matrix grid + concentric rings
-      const step = 44.0;
-      for (double x = 0; x < size.width; x += step) {
-        canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-      }
-      for (double y = 0; y < size.height; y += step) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-      }
-      for (double r = 60; r < 260; r += 45) {
-        canvas.drawCircle(center, r, paint);
-      }
-    } else if (isNoSignal) {
-      // Concentric broadcast radar waves & crosshairs
-      for (double r = 40; r < 360; r += 50) {
-        canvas.drawCircle(center, r, paint);
-      }
-      canvas.drawLine(
-        Offset(0, center.dy),
-        Offset(size.width, center.dy),
-        paint,
-      );
-      canvas.drawLine(
-        Offset(center.dx, 0),
-        Offset(center.dx, size.height),
-        paint,
-      );
-    } else {
-      // Subtle scanline pattern
-      const step = 20.0;
-      for (double y = 0; y < size.height; y += step) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BroadcastPatternPainter oldDelegate) {
-    return oldDelegate.isDrm != isDrm ||
-        oldDelegate.isNoSignal != isNoSignal ||
-        oldDelegate.accentColor != accentColor;
   }
 }

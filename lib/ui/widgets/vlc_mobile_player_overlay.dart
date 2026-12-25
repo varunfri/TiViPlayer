@@ -527,7 +527,6 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
   }
 
   Widget _buildBottomBar(BuildContext context, TvStateProvider tvState) {
-    final prog = tvState.currentProgram;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         widget.isFullscreen ? 14 : 10,
@@ -538,21 +537,7 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (tvState.isVodStream)
-            _buildVodSlider(tvState)
-          else if (prog != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: LinearProgressIndicator(
-                  value: prog.progress,
-                  minHeight: 3,
-                  backgroundColor: Colors.white24,
-                  color: TvTheme.primaryAccent,
-                ),
-              ),
-            ),
+          if (tvState.isVodStream) _buildVodSlider(tvState),
           Row(
             children: [
               // Lock Screen

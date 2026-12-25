@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/channel.dart';
 
@@ -6,12 +7,20 @@ class XtreamService {
   final String serverUrl;
   final String username;
   final String password;
+  final http.Client _client;
 
   XtreamService({
     required this.serverUrl,
     required this.username,
     required this.password,
-  });
+    http.Client? client,
+  }) : _client = client ?? http.Client();
+
+  static const Map<String, String> _defaultHeaders = {
+    'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*',
+  };
 
   String get _cleanServerUrl {
     var url = serverUrl.trim();
@@ -62,21 +71,42 @@ class XtreamService {
   String get epgUrl =>
       '$_cleanServerUrl/xmltv.php?username=$username&password=$password';
 
+  Iterable<dynamic> _asIterable(dynamic decoded) {
+    if (decoded is List) return decoded;
+    if (decoded is Map) return decoded.values;
+    return const [];
+  }
+
   Future<String?> _stalkerHandshake() async {
     try {
       final uri = Uri.parse(
         '$_stalkerEndpoint?type=stb&action=handshake&token=&JsHttpRequest=1-xml',
       );
-      final res = await http
+      final res = await _client
           .get(uri, headers: _stalkerHeaders())
           .timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final data = json.decode(res.body);
         final js = data is Map ? data['js'] : null;
         final token = js is Map ? js['token']?.toString() : null;
-        if (token != null && token.isNotEmpty) return token;
+        if (token != null && token.isNotEmpty) {
+          // Some Stalker/Ministra portals require get_profile before VOD calls.
+          try {
+            await _client
+                .get(
+                  Uri.parse(
+                    '$_stalkerEndpoint?type=stb&action=get_profile&hd=1&JsHttpRequest=1-xml',
+                  ),
+                  headers: _stalkerHeaders(token),
+                )
+                .timeout(const Duration(seconds: 10));
+          } catch (_) {}
+          return token;
+        }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[XtreamService] Stalker handshake error: $e');
+    }
     return null;
   }
 
@@ -89,7 +119,9 @@ class XtreamService {
       final uri = Uri.parse(
         '$_cleanServerUrl/player_api.php?username=$username&password=$password',
       );
-      final res = await http.get(uri).timeout(const Duration(seconds: 15));
+      final res = await _client
+          .get(uri, headers: _defaultHeaders)
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final data = json.decode(res.body);
         if (data is Map && data['user_info'] != null) {
@@ -98,7 +130,8 @@ class XtreamService {
         }
       }
       return false;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[XtreamService] Auth error: $e');
       return false;
     }
   }
@@ -127,9 +160,11 @@ class XtreamService {
 
     // 1. Fetch Stalker Live TV genres & channels
     try {
-      final genresRes = await http
+      final genresRes = await _client
           .get(
-            Uri.parse('$_stalkerEndpoint?type=itv&action=get_genres'),
+            Uri.parse(
+              '$_stalkerEndpoint?type=itv&action=get_genres&JsHttpRequest=1-xml',
+            ),
             headers: headers,
           )
           .timeout(const Duration(seconds: 20));
@@ -137,57 +172,61 @@ class XtreamService {
       if (genresRes.statusCode == 200) {
         final gData = json.decode(genresRes.body);
         final list = gData is Map ? gData['js'] : null;
-        if (list is List) {
-          for (final g in list) {
-            final id = g['id']?.toString() ?? '';
-            final title = g['title']?.toString() ?? 'Live TV';
-            if (id.isNotEmpty) genreNames[id] = title;
-          }
+        for (final g in _asIterable(list)) {
+          if (g is! Map) continue;
+          final id = g['id']?.toString() ?? '';
+          final title = g['title']?.toString() ?? 'Live TV';
+          if (id.isNotEmpty) genreNames[id] = title;
         }
       }
 
-      final chRes = await http
+      final chRes = await _client
           .get(
-            Uri.parse('$_stalkerEndpoint?type=itv&action=get_all_channels'),
+            Uri.parse(
+              '$_stalkerEndpoint?type=itv&action=get_all_channels&JsHttpRequest=1-xml',
+            ),
             headers: headers,
           )
           .timeout(const Duration(seconds: 30));
       if (chRes.statusCode == 200) {
         final chData = json.decode(chRes.body);
         final js = chData is Map ? chData['js'] : null;
-        final items = js is Map ? js['data'] : null;
-        if (items is List) {
-          for (final item in items) {
-            final cmd = _extractStalkerCmd(item['cmd']?.toString() ?? '');
-            if (cmd.isEmpty) continue;
-            final name = item['name']?.toString() ?? 'Channel $channelIndex';
-            final genreId = item['tv_genre_id']?.toString() ?? '';
-            final groupName = genreNames[genreId] ?? 'Live TV';
-            final logo = item['logo']?.toString();
-            final numVal = int.tryParse(item['number']?.toString() ?? '');
-            grouped
-                .putIfAbsent(groupName, () => [])
-                .add(
-                  Channel(
-                    playlistId: 1,
-                    groupId: 0,
-                    channelNumber: numVal ?? channelIndex++,
-                    name: name,
-                    streamUrl: cmd,
-                    logoUrl: (logo != null && logo.isNotEmpty) ? logo : null,
-                    isLive: true,
-                  ),
-                );
-          }
+        final items = js is Map ? js['data'] : js;
+        for (final item in _asIterable(items)) {
+          if (item is! Map) continue;
+          final cmd = _extractStalkerCmd(item['cmd']?.toString() ?? '');
+          if (cmd.isEmpty) continue;
+          final name = item['name']?.toString() ?? 'Channel $channelIndex';
+          final genreId = item['tv_genre_id']?.toString() ?? '';
+          final groupName = genreNames[genreId] ?? 'Live TV';
+          final logo = item['logo']?.toString();
+          final numVal = int.tryParse(item['number']?.toString() ?? '');
+          grouped
+              .putIfAbsent(groupName, () => [])
+              .add(
+                Channel(
+                  playlistId: 1,
+                  groupId: 0,
+                  channelNumber: numVal ?? channelIndex++,
+                  name: name,
+                  streamUrl: cmd,
+                  logoUrl: (logo != null && logo.isNotEmpty) ? logo : null,
+                  isLive: true,
+                ),
+              );
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[XtreamService] Stalker Live error: $e');
+    }
 
     // 2. Fetch Stalker VOD categories & ordered list (movies/series)
     try {
-      final vodCatRes = await http
+      final vodCatRes = await _client
           .get(
-            Uri.parse('$_stalkerEndpoint?type=vod&action=get_categories'),
+            Uri.parse(
+              '$_stalkerEndpoint?type=vod&action=get_categories&JsHttpRequest=1-xml',
+            ),
             headers: headers,
           )
           .timeout(const Duration(seconds: 20));
@@ -195,12 +234,11 @@ class XtreamService {
       if (vodCatRes.statusCode == 200) {
         final cData = json.decode(vodCatRes.body);
         final list = cData is Map ? cData['js'] : null;
-        if (list is List) {
-          for (final c in list) {
-            final id = c['id']?.toString() ?? '';
-            final title = c['title']?.toString() ?? 'VOD';
-            if (id.isNotEmpty && id != '*') vodCats[id] = title;
-          }
+        for (final c in _asIterable(list)) {
+          if (c is! Map) continue;
+          final id = c['id']?.toString() ?? '';
+          final title = c['title']?.toString() ?? 'VOD';
+          if (id.isNotEmpty && id != '*') vodCats[id] = title;
         }
       }
       if (vodCats.isEmpty) {
@@ -216,10 +254,10 @@ class XtreamService {
             : '${entry.value} (VOD)';
         int page = 1;
         while (page <= 10) {
-          final vodRes = await http
+          final vodRes = await _client
               .get(
                 Uri.parse(
-                  '$_stalkerEndpoint?type=vod&action=get_ordered_list&category=$catId&p=$page&sortby=added',
+                  '$_stalkerEndpoint?type=vod&action=get_ordered_list&category=$catId&p=$page&sortby=added&JsHttpRequest=1-xml',
                 ),
                 headers: headers,
               )
@@ -227,10 +265,12 @@ class XtreamService {
           if (vodRes.statusCode != 200) break;
           final vData = json.decode(vodRes.body);
           final js = vData is Map ? vData['js'] : null;
-          final items = js is Map ? js['data'] : null;
-          if (items is! List || items.isEmpty) break;
+          final items = js is Map ? js['data'] : js;
+          final listItems = _asIterable(items).toList();
+          if (listItems.isEmpty) break;
 
-          for (final item in items) {
+          for (final item in listItems) {
+            if (item is! Map) continue;
             var cmd = _extractStalkerCmd(item['cmd']?.toString() ?? '');
             if (cmd.isEmpty) continue;
             final name = item['name']?.toString() ?? 'Movie $channelIndex';
@@ -251,15 +291,19 @@ class XtreamService {
                 );
           }
 
-          final totalItems =
-              int.tryParse(js['total_items']?.toString() ?? '') ?? 0;
-          final maxPageItems =
-              int.tryParse(js['max_page_items']?.toString() ?? '') ?? 14;
-          if (page * maxPageItems >= totalItems) break;
+          final totalItems = js is Map
+              ? (int.tryParse(js['total_items']?.toString() ?? '') ?? 0)
+              : 0;
+          final maxPageItems = js is Map
+              ? (int.tryParse(js['max_page_items']?.toString() ?? '') ?? 14)
+              : 14;
+          if (totalItems == 0 || page * maxPageItems >= totalItems) break;
           page++;
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[XtreamService] Stalker VOD error: $e');
+    }
 
     return grouped;
   }
@@ -273,21 +317,30 @@ class XtreamService {
     } else if (cmd.startsWith('auto ')) {
       cmd = cmd.substring(5).trim();
     }
+    if (cmd.startsWith('/')) {
+      final uri = Uri.tryParse(_cleanServerUrl);
+      if (uri != null) {
+        cmd = '${uri.scheme}://${uri.authority}$cmd';
+      }
+    }
     return cmd;
   }
 
   Future<Map<String, List<Channel>>> fetchLiveStreams() async {
-    // 1. Fetch Categories
-    final catUri = Uri.parse(
-      '$_cleanServerUrl/player_api.php?username=$username&password=$password&action=get_live_categories',
-    );
-    final catRes = await http.get(catUri).timeout(const Duration(seconds: 20));
-    final Map<String, String> categoryNames = {};
+    final Map<String, List<Channel>> groupedChannels = {};
+    try {
+      final catUri = Uri.parse(
+        '$_cleanServerUrl/player_api.php?username=$username&password=$password&action=get_live_categories',
+      );
+      final catRes = await _client
+          .get(catUri, headers: _defaultHeaders)
+          .timeout(const Duration(seconds: 20));
+      final Map<String, String> categoryNames = {};
 
-    if (catRes.statusCode == 200) {
-      final catData = json.decode(catRes.body);
-      if (catData is List) {
-        for (final item in catData) {
+      if (catRes.statusCode == 200) {
+        final catData = json.decode(catRes.body);
+        for (final item in _asIterable(catData)) {
+          if (item is! Map) continue;
           final catId = item['category_id']?.toString() ?? '';
           final catName = item['category_name']?.toString() ?? 'General';
           if (catId.isNotEmpty) {
@@ -295,24 +348,23 @@ class XtreamService {
           }
         }
       }
-    }
 
-    // 2. Fetch Streams
-    final streamUri = Uri.parse(
-      '$_cleanServerUrl/player_api.php?username=$username&password=$password&action=get_live_streams',
-    );
-    final streamRes = await http
-        .get(streamUri)
-        .timeout(const Duration(seconds: 30));
-    final Map<String, List<Channel>> groupedChannels = {};
+      final streamUri = Uri.parse(
+        '$_cleanServerUrl/player_api.php?username=$username&password=$password&action=get_live_streams',
+      );
+      final streamRes = await _client
+          .get(streamUri, headers: _defaultHeaders)
+          .timeout(const Duration(seconds: 45));
 
-    if (streamRes.statusCode == 200) {
-      final streamData = json.decode(streamRes.body);
-      if (streamData is List) {
+      if (streamRes.statusCode == 200) {
+        final streamData = json.decode(streamRes.body);
         int index = 1;
-        for (final item in streamData) {
-          final streamId = item['stream_id']?.toString() ?? '';
-          final name = item['name']?.toString() ?? 'Channel $index';
+        for (final item in _asIterable(streamData)) {
+          if (item is! Map) continue;
+          final streamId = (item['stream_id'] ?? item['id'])?.toString() ?? '';
+          if (streamId.isEmpty) continue;
+          final name =
+              (item['name'] ?? item['title'])?.toString() ?? 'Channel $index';
           final catId = item['category_id']?.toString() ?? '';
           final logo = item['stream_icon']?.toString();
           final tvgId = item['epg_channel_id']?.toString();
@@ -324,7 +376,8 @@ class XtreamService {
           final channel = Channel(
             playlistId: 1,
             groupId: 0,
-            channelNumber: item['num'] is int ? item['num'] : index++,
+            channelNumber:
+                int.tryParse(item['num']?.toString() ?? '') ?? index++,
             name: name,
             streamUrl: streamUrl,
             logoUrl: (logo != null && logo.isNotEmpty) ? logo : null,
@@ -335,6 +388,8 @@ class XtreamService {
           groupedChannels.putIfAbsent(groupName, () => []).add(channel);
         }
       }
+    } catch (e) {
+      debugPrint('[XtreamService] fetchLiveStreams error: $e');
     }
 
     return groupedChannels;
@@ -346,20 +401,19 @@ class XtreamService {
       final catUri = Uri.parse(
         '$_cleanServerUrl/player_api.php?username=$username&password=$password&action=get_vod_categories',
       );
-      final catRes = await http
-          .get(catUri)
-          .timeout(const Duration(seconds: 20));
+      final catRes = await _client
+          .get(catUri, headers: _defaultHeaders)
+          .timeout(const Duration(seconds: 25));
       final Map<String, String> categoryNames = {};
 
       if (catRes.statusCode == 200) {
         final catData = json.decode(catRes.body);
-        if (catData is List) {
-          for (final item in catData) {
-            final catId = item['category_id']?.toString() ?? '';
-            final catName = item['category_name']?.toString() ?? 'Movies';
-            if (catId.isNotEmpty) {
-              categoryNames[catId] = catName;
-            }
+        for (final item in _asIterable(catData)) {
+          if (item is! Map) continue;
+          final catId = item['category_id']?.toString() ?? '';
+          final catName = item['category_name']?.toString() ?? 'Movies';
+          if (catId.isNotEmpty) {
+            categoryNames[catId] = catName;
           }
         }
       }
@@ -367,48 +421,52 @@ class XtreamService {
       final streamUri = Uri.parse(
         '$_cleanServerUrl/player_api.php?username=$username&password=$password&action=get_vod_streams',
       );
-      final streamRes = await http
-          .get(streamUri)
-          .timeout(const Duration(seconds: 30));
+      final streamRes = await _client
+          .get(streamUri, headers: _defaultHeaders)
+          .timeout(const Duration(seconds: 60));
 
       if (streamRes.statusCode == 200) {
         final streamData = json.decode(streamRes.body);
-        if (streamData is List) {
-          int index = 1;
-          for (final item in streamData) {
-            final streamId = item['stream_id']?.toString() ?? '';
-            if (streamId.isEmpty) continue;
-            final name = item['name']?.toString() ?? 'VOD $index';
-            final catId = item['category_id']?.toString() ?? '';
-            final logo = item['stream_icon']?.toString();
-            final ext = item['container_extension']?.toString() ?? 'mp4';
-            final rawGroup = categoryNames[catId] ?? 'Movies & VOD';
-            final groupName =
-                rawGroup.toLowerCase().contains('vod') ||
-                    rawGroup.toLowerCase().contains('movie')
-                ? rawGroup
-                : '$rawGroup (VOD)';
+        int index = 1;
+        for (final item in _asIterable(streamData)) {
+          if (item is! Map) continue;
+          final streamId = (item['stream_id'] ?? item['id'])?.toString() ?? '';
+          if (streamId.isEmpty) continue;
+          final name =
+              (item['name'] ?? item['title'])?.toString() ?? 'VOD $index';
+          final catId = item['category_id']?.toString() ?? '';
+          final logo = (item['stream_icon'] ?? item['cover'])?.toString();
+          final rawExt = item['container_extension']?.toString().trim() ?? '';
+          final ext = rawExt.isEmpty ? 'mp4' : rawExt;
+          final rawGroup = categoryNames[catId] ?? 'Movies & VOD';
+          final groupName =
+              rawGroup.toLowerCase().contains('vod') ||
+                  rawGroup.toLowerCase().contains('movie')
+              ? rawGroup
+              : '$rawGroup (VOD)';
 
-            final streamUrl =
-                '$_cleanServerUrl/movie/$username/$password/$streamId.$ext';
+          final streamUrl =
+              '$_cleanServerUrl/movie/$username/$password/$streamId.$ext';
 
-            groupedVod
-                .putIfAbsent(groupName, () => [])
-                .add(
-                  Channel(
-                    playlistId: 1,
-                    groupId: 0,
-                    channelNumber: item['num'] is int ? item['num'] : index++,
-                    name: name,
-                    streamUrl: streamUrl,
-                    logoUrl: (logo != null && logo.isNotEmpty) ? logo : null,
-                    isLive: false,
-                  ),
-                );
-          }
+          groupedVod
+              .putIfAbsent(groupName, () => [])
+              .add(
+                Channel(
+                  playlistId: 1,
+                  groupId: 0,
+                  channelNumber:
+                      int.tryParse(item['num']?.toString() ?? '') ?? index++,
+                  name: name,
+                  streamUrl: streamUrl,
+                  logoUrl: (logo != null && logo.isNotEmpty) ? logo : null,
+                  isLive: false,
+                ),
+              );
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[XtreamService] fetchVodStreams error: $e');
+    }
 
     return groupedVod;
   }

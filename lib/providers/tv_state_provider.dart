@@ -25,6 +25,8 @@ import '../services/playback_classifier.dart';
 
 enum TvViewMode { quickOverlay, epgGrid, bottomScrollList }
 
+enum TvContentFilter { all, live, movies, series }
+
 enum MobilePlayerEngine { auto, libmpv, exoPlayer }
 
 enum ChannelSortMode { defaultOrder, nameAsc, nameDesc, numberAsc }
@@ -63,6 +65,7 @@ class TvStateProvider extends ChangeNotifier {
   bool _isEpgOverlayVisible = true;
   bool _showBottomChannelList = false;
   bool _isFavoritesOnly = false;
+  TvContentFilter _contentFilter = TvContentFilter.all;
   String _searchQuery = '';
   bool _isLoading = false;
   String? _errorMessage;
@@ -223,6 +226,7 @@ class TvStateProvider extends ChangeNotifier {
   bool get isEpgOverlayVisible => _isEpgOverlayVisible;
   bool get showBottomChannelList => _showBottomChannelList;
   bool get isFavoritesOnly => _isFavoritesOnly;
+  TvContentFilter get contentFilter => _contentFilter;
   String get searchQuery => _searchQuery;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
@@ -1576,7 +1580,7 @@ class TvStateProvider extends ChangeNotifier {
     if (_selectedPlaylist?.id == null) return;
     final pid = _selectedPlaylist!.id!;
 
-    _groups = await _db.getGroups(pid);
+    _groups = await _db.getGroups(pid, contentFilter: _contentFilter.name);
 
     // Check if favorites mode was saved for this playlist
     final favKey = 'playlist_${pid}_is_favorites_only';
@@ -1632,6 +1636,7 @@ class TvStateProvider extends ChangeNotifier {
       groupId: _isFavoritesOnly ? null : _selectedGroup?.id,
       favoritesOnly: _isFavoritesOnly,
       searchQuery: _searchQuery,
+      contentFilter: _contentFilter.name,
     );
     _applyChannelSort();
 
@@ -1849,6 +1854,24 @@ class TvStateProvider extends ChangeNotifier {
     _persistedSettings.addAll(updates);
     _db.saveSettings(updates).ignore();
     _refreshChannels();
+  }
+
+  Future<void> setContentFilter(TvContentFilter filter) async {
+    if (_contentFilter == filter) return;
+    _contentFilter = filter;
+    if (_selectedPlaylist?.id != null) {
+      final pid = _selectedPlaylist!.id!;
+      _groups = await _db.getGroups(pid, contentFilter: _contentFilter.name);
+      if (!_isFavoritesOnly) {
+        final keepCurrent =
+            _selectedGroup != null &&
+            _groups.any((g) => g.id == _selectedGroup!.id);
+        if (!keepCurrent) {
+          _selectedGroup = _groups.isNotEmpty ? _groups.first : null;
+        }
+      }
+    }
+    await _refreshChannels();
   }
 
   void selectChannel(Channel channel) {

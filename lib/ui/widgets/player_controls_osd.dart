@@ -521,17 +521,6 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
               if (tvState.isVodStream) ...[
                 const SizedBox(height: 8),
                 _buildVodProgressBar(isMobile: true),
-              ] else if (currentProgram != null) ...[
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    value: currentProgram.progress,
-                    backgroundColor: Colors.white24,
-                    color: TvTheme.primary,
-                    minHeight: 3,
-                  ),
-                ),
               ],
 
               const SizedBox(height: 8),
@@ -1084,15 +1073,7 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
                       },
                     ),
                   )
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: LinearProgressIndicator(
-                      value: currentProgram?.progress ?? 0.0,
-                      backgroundColor: Colors.white.withValues(alpha: 0.18),
-                      color: Colors.redAccent,
-                      minHeight: 3.5,
-                    ),
-                  ),
+                : const SizedBox.shrink(),
           ),
 
           const SizedBox(width: 8),

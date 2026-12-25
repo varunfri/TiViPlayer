@@ -332,6 +332,105 @@ class TvAndroidHomeView extends StatelessWidget {
 
     return Column(
       children: [
+        // Content Type Filter Strip (All / Live TV / Movies / Series)
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            children:
+                const [
+                  (TvContentFilter.all, 'All'),
+                  (TvContentFilter.live, 'Live TV'),
+                  (TvContentFilter.movies, 'Movies'),
+                  (TvContentFilter.series, 'Series'),
+                ].map((opt) {
+                  final isSelected = tvState.contentFilter == opt.$1;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: TvFocusable(
+                      borderRadius: BorderRadius.circular(999),
+                      focusBackgroundColor: TvTheme.surfaceFocus,
+                      onTap: () => tvState.setContentFilter(opt.$1),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? TvTheme.primary
+                              : TvTheme.surfaceElevated.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: isSelected
+                                ? TvTheme.primaryAccent
+                                : TvTheme.borderSubtle,
+                          ),
+                        ),
+                        child: Text(
+                          opt.$2,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: isSelected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: isSelected ? Colors.white : Colors.white70,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+          ),
+        ),
+        // Content Type Filter Strip (All / Live TV / Movies / Series)
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            children: const [
+              (TvContentFilter.all, 'All'),
+              (TvContentFilter.live, 'Live TV'),
+              (TvContentFilter.movies, 'Movies'),
+              (TvContentFilter.series, 'Series'),
+            ].map((opt) {
+              final isSelected = tvState.contentFilter == opt.$1;
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TvFocusable(
+                  borderRadius: BorderRadius.circular(999),
+                  focusBackgroundColor: TvTheme.surfaceFocus,
+                  onTap: () => tvState.setContentFilter(opt.$1),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? TvTheme.primary
+                          : TvTheme.surfaceElevated.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: isSelected
+                            ? TvTheme.primaryAccent
+                            : TvTheme.borderSubtle,
+                      ),
+                    ),
+                    child: Text(
+                      opt.$2,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: isSelected ? Colors.white : Colors.white70,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
         // Category Chips Strip
         if (tvState.groups.isNotEmpty)
           SizedBox(

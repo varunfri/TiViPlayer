@@ -63,12 +63,7 @@ class DatabaseService {
       await _ensureColumnExists(db, 'channels', 'drm_type', 'TEXT');
       await _ensureColumnExists(db, 'channels', 'drm_license_url', 'TEXT');
       await _ensureColumnExists(db, 'channels', 'drm_headers', 'TEXT');
-      await _ensureColumnExists(
-        db,
-        'channels',
-        'is_live',
-        'INTEGER DEFAULT 1',
-      );
+      await _ensureColumnExists(db, 'channels', 'is_live', 'INTEGER DEFAULT 1');
       await _ensureColumnExists(
         db,
         'channels',
@@ -345,13 +340,41 @@ class DatabaseService {
   }
 
   // --- CHANNEL GROUP OPERATIONS ---
-  Future<List<ChannelGroup>> getGroups(int playlistId) async {
+  static const String _seriesSqlCondition =
+      "(LOWER(COALESCE(g.name, '')) LIKE '%series%' "
+      "OR LOWER(COALESCE(g.name, '')) LIKE '%tv show%' "
+      "OR LOWER(COALESCE(g.name, '')) LIKE '%season%' "
+      "OR LOWER(c.stream_url) LIKE '%/series/%' "
+      "OR LOWER(c.name) LIKE '%season %' "
+      "OR LOWER(c.name) LIKE '%episode %')";
+
+  String _contentFilterSql(String? contentFilter) {
+    switch (contentFilter) {
+      case 'live':
+        return ' AND c.is_live = 1';
+      case 'movies':
+        return ' AND c.is_live = 0 AND NOT $_seriesSqlCondition';
+      case 'series':
+        return ' AND c.is_live = 0 AND $_seriesSqlCondition';
+      default:
+        return '';
+    }
+  }
+
+  Future<List<ChannelGroup>> getGroups(
+    int playlistId, {
+    String? contentFilter,
+  }) async {
     final db = await database;
+    final filterSql = _contentFilterSql(contentFilter);
+    final joinType = (contentFilter != null && contentFilter != 'all')
+        ? 'INNER JOIN'
+        : 'LEFT JOIN';
     final result = await db.rawQuery(
       '''
       SELECT g.*, COUNT(c.id) as channel_count
       FROM channel_groups g
-      LEFT JOIN channels c ON c.group_id = g.id AND c.is_hidden = 0
+      $joinType channels c ON c.group_id = g.id AND c.is_hidden = 0$filterSql
       WHERE g.playlist_id = ? AND g.is_hidden = 0
       GROUP BY g.id
       ORDER BY g.sort_order ASC, g.name ASC
@@ -375,6 +398,7 @@ class DatabaseService {
     int? groupId,
     bool favoritesOnly = false,
     String? searchQuery,
+    String? contentFilter,
   }) async {
     final db = await database;
     String whereClause = 'c.playlist_id = ? AND c.is_hidden = 0';
@@ -396,7 +420,7 @@ class DatabaseService {
       SELECT c.*, g.name as group_name
       FROM channels c
       LEFT JOIN channel_groups g ON g.id = c.group_id
-      WHERE $whereClause
+      WHERE $whereClause${_contentFilterSql(contentFilter)}
       ORDER BY c.sort_order ASC, c.channel_number ASC, c.name ASC
     ''', whereArgs);
 
