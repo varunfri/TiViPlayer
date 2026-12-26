@@ -96,10 +96,17 @@ jobs:
       - name: Build Android Release APK
         run: |
           TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
-          BUILD_NAME="${TAG_NAME#v}"
+          RAW_VER="${TAG_NAME#v}"
+          BUILD_NAME="${RAW_VER%%+*}"
+          BUILD_SUFFIX="${RAW_VER#*+}"
           BUILD_FLAG=""
           if [[ "$BUILD_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            BUILD_NUM=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+            BASE_NUM=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+            if [[ "$RAW_VER" == *"+"* && "$BUILD_SUFFIX" =~ ^[0-9]+$ ]]; then
+              BUILD_NUM=$(( BASE_NUM * 100 + BUILD_SUFFIX ))
+            else
+              BUILD_NUM=$BASE_NUM
+            fi
             BUILD_FLAG="--build-name=$BUILD_NAME --build-number=$BUILD_NUM"
           fi
           for attempt in 1 2 3; do
@@ -122,10 +129,17 @@ jobs:
         run: |
           TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
           [ -z "$TAG_NAME" ] && TAG_NAME="manual"
-          BUILD_NAME="${TAG_NAME#v}"
+          RAW_VER="${TAG_NAME#v}"
+          BUILD_NAME="${RAW_VER%%+*}"
+          BUILD_SUFFIX="${RAW_VER#*+}"
           BUILD_FLAG=""
           if [[ "$BUILD_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            BUILD_NUM=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+            BASE_NUM=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+            if [[ "$RAW_VER" == *"+"* && "$BUILD_SUFFIX" =~ ^[0-9]+$ ]]; then
+              BUILD_NUM=$(( BASE_NUM * 100 + BUILD_SUFFIX ))
+            else
+              BUILD_NUM=$BASE_NUM
+            fi
             BUILD_FLAG="--build-name=$BUILD_NAME --build-number=$BUILD_NUM"
           fi
           for attempt in 1 2 3; do
@@ -176,10 +190,18 @@ jobs:
       - name: Build macOS Application
         run: |
           TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
-          BUILD_NAME="${TAG_NAME#v}"
+          RAW_VER="${TAG_NAME#v}"
+          BUILD_NAME="${RAW_VER%%+*}"
+          BUILD_SUFFIX="${RAW_VER#*+}"
           BUILD_FLAG=""
-          if [[ "$BUILD_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            BUILD_FLAG="--build-name=$BUILD_NAME"
+          if [[ "$BUILD_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            BASE_NUM=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+            if [[ "$RAW_VER" == *"+"* && "$BUILD_SUFFIX" =~ ^[0-9]+$ ]]; then
+              BUILD_NUM=$(( BASE_NUM * 100 + BUILD_SUFFIX ))
+              BUILD_FLAG="--build-name=$BUILD_NAME --build-number=$BUILD_NUM"
+            else
+              BUILD_FLAG="--build-name=$BUILD_NAME"
+            fi
           fi
           flutter build macos --release $BUILD_FLAG
 
@@ -285,4 +307,4 @@ jobs:
           body_path: release-notes.md
           generate_release_notes: true
           draft: false
-          prerelease: ${{ contains(github.ref_name, '+') || contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
