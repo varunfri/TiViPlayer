@@ -4,7 +4,22 @@ on:
   push:
     tags:
       - "v*" # Triggers automatically when you push a version tag like v1.0.0, v1.0.1
-  workflow_dispatch: # Allows optional manual trigger from Actions tab
+  workflow_dispatch: # Allows manual trigger (e.g. Android-only release) from Actions tab
+    inputs:
+      tag_name:
+        description: "Release tag (e.g. v1.1.12+1)"
+        required: true
+        type: string
+      platforms:
+        description: "Platforms to build & release"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - android
+          - macos
+          - web
 
 permissions:
   contents: write
@@ -18,6 +33,7 @@ jobs:
   # ============================================================================
   build-android:
     name: Build Android APK
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'android' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -95,7 +111,7 @@ jobs:
 
       - name: Build Android Release APK
         run: |
-          TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
+          TAG_NAME="${{ inputs.tag_name || github.event.release.tag_name || github.ref_name }}"
           RAW_VER="${TAG_NAME#v}"
           BUILD_NAME="${RAW_VER%%+*}"
           BUILD_SUFFIX="${RAW_VER#*+}"
@@ -120,14 +136,14 @@ jobs:
 
       - name: Prepare APK Artifact
         run: |
-          TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
+          TAG_NAME="${{ inputs.tag_name || github.event.release.tag_name || github.ref_name }}"
           [ -z "$TAG_NAME" ] && TAG_NAME="manual"
           mkdir -p release-artifacts
           cp build/app/outputs/flutter-apk/app-release.apk release-artifacts/TiviPlayer-${TAG_NAME}-android.apk
 
       - name: Build Android TV Release APK
         run: |
-          TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
+          TAG_NAME="${{ inputs.tag_name || github.event.release.tag_name || github.ref_name }}"
           [ -z "$TAG_NAME" ] && TAG_NAME="manual"
           RAW_VER="${TAG_NAME#v}"
           BUILD_NAME="${RAW_VER%%+*}"
@@ -164,6 +180,7 @@ jobs:
   # ============================================================================
   build-macos:
     name: Build macOS DMG
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'macos' }}
     runs-on: macos-15-intel
     steps:
       - name: Checkout Code
@@ -189,7 +206,7 @@ jobs:
 
       - name: Build macOS Application
         run: |
-          TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
+          TAG_NAME="${{ inputs.tag_name || github.event.release.tag_name || github.ref_name }}"
           RAW_VER="${TAG_NAME#v}"
           BUILD_NAME="${RAW_VER%%+*}"
           BUILD_SUFFIX="${RAW_VER#*+}"
@@ -207,7 +224,7 @@ jobs:
 
       - name: Package macOS DMG Installer
         run: |
-          TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
+          TAG_NAME="${{ inputs.tag_name || github.event.release.tag_name || github.ref_name }}"
           [ -z "$TAG_NAME" ] && TAG_NAME="manual"
 
           APP_PATH=$(find build/macos/Build/Products/Release -name "*.app" -maxdepth 1 | head -n 1)
@@ -243,6 +260,7 @@ jobs:
   # ============================================================================
   build-web:
     name: Build Web Distribution
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'web' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -262,7 +280,7 @@ jobs:
 
       - name: Package Web Distribution
         run: |
-          TAG_NAME="${{ github.event.release.tag_name || github.ref_name }}"
+          TAG_NAME="${{ inputs.tag_name || github.event.release.tag_name || github.ref_name }}"
           [ -z "$TAG_NAME" ] && TAG_NAME="manual"
           mkdir -p release-artifacts
           cd build/web
@@ -302,9 +320,9 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.event.release.tag_name || github.ref_name }}
+          tag_name: ${{ inputs.tag_name || github.event.release.tag_name || github.ref_name }}
           files: all-artifacts/*
           body_path: release-notes.md
           generate_release_notes: true
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(inputs.tag_name || github.ref_name, '-') }}
