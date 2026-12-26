@@ -1,18 +1,10 @@
 ## What's New in TiViPlayer TV
 
-### Android TV, D-Pad & Google TV Remote
-- **Native Android TV Text Input & Google TV Remote**: Integrated `android_tv_text_field` (`NativeTextField`) inside `TvAdaptiveTextField` so **Google TV Remote** mobile keyboards and Android TV IMEs work reliably while preserving D-Pad Up/Down focus traversal.
-- **Refactored TV Player HUD & Back Stack**: Persistent HUD (`AnimatedOpacity` + `IgnorePointer` + `FocusScope`) with 4-second auto-hide, wake-up focus on Play/Pause without accidental toggle, `KeyRepeatEvent` seek-bar scrubbing, inactive `libmpv` disposal on ExoPlayer switches, and clean Back navigation (HUD → Channels → Exit dialog).
-- **TV APK Compatibility**: Marked optional hardware features (`wifi`, `faketouch`) as `required="false"`, enabled compressed `jniLibs.useLegacyPackaging`, and aligned `run.sh` `--build-number` with `pubspec.yaml`.
+### Android Media3 & Codec Playback Improvements
+- **Jetpack Media3 `1.11.2` + FFmpeg Audio Decoder**: Upgraded `video_player_android` to unified `androidx.media3` `1.11.2` with `media3-ffmpeg-decoder` (`1.9.0+1`) and `DefaultRenderersFactory` (`EXTENSION_RENDERER_MODE_ON` + decoder fallback) for `E-AC-3` / `AC-3` / `DTS` audio support.
+- **Automatic Software Decoding Fallback (`libmpv` / `dav1d`)**: Added automatic fallback from ExoPlayer/Media3 or `libmpv` hardware decoding to `libmpv` software decoding (`hwdec=no`, multi-threaded `dav1d`, stereo downmix) on Android when a device lacks hardware support for codecs like **10-bit AV1 (`p010`)** or **5.1 E-AC-3**.
+- **Fixed `/mpd/` Fallback on Direct Streams**: Disabled erroneous `/mpd/<id>?q=auto&pm=hd` and `/play/<id>` WebView fallbacks for `/teleplay/stream/`, `/movie/`, `/series/`, `/vod/`, and direct media URLs so playback errors are handled accurately instead of triggering `404` requests.
 
-### Xtream & Stalker VOD + Content Filtering
-- **Live TV, Movies & Series Separation**: Added **All**, **Live TV**, **Movies**, and **Series** filter chips across Desktop, Mobile, and Android TV to separate categories and streams cleanly.
-- **Xtream & Stalker VOD Support**: Hardened `XtreamService` (`fetchAllStreams`) with browser headers, `List`/`Map` JSON normalization, 60s VOD timeout, and Stalker Portal `type=vod` fetching.
-- **Accurate Live TV Classification**: Fixed `PlaybackClassifier` so Xtream Live TV streams (`/live/` / `.ts`) in categories named `"Movies"` are never misclassified as VOD.
-
-### UI, Playback & Mobile Fixes
-- **Redesigned EPG Guide**: Added 5-day date selector pills, `"channels with EPG"` / `"Updated ... ago"` status row, 24-hour synchronized timeline, and a continuous vertical purple "Now" indicator line.
-- **Minimal Player HUD & Clean Error View**: Moved the player title to the top (without logo), introduced a sleek single-row bottom control bar, hid progress indicators on live streams, and simplified the stream error overlay.
-- **Resizable Desktop Split View**: Added a draggable vertical resize handle between the Channels Grid/List and the EPG Detail Panel (double-tap to reset).
-- **No Startup Autoplay & Desktop Play Fix**: Disabled autoplay on app open and ensured Desktop Play/Fullscreen starts or resumes the selected channel.
-- **Mobile Navigation & Layout Fixes**: Fixed mobile grid/list scroll-up on tap, prevented Desktop UI from showing in mobile landscape browse mode, fixed Mobile Back-button exit confirmation, and streamlined the bottom bar (DVR remains in Settings).
+### Playlist Date Parsing & Sorting
+- **M3U / Xtream / Stalker Date Extraction**: Parsed `added`, `release-date`, `publish-date`, `tvg-date`, `date`, `tvg-year`, `year`, and title date tags into `Channel.addedDate` with SQLite `added_date` persistence.
+- **New Channel Sort Options**: Added **Newest First**, **Oldest First**, and **Custom Date** (date picker) to the channel sort menu.

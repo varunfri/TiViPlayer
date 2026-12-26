@@ -136,6 +136,17 @@ http://stream.example.com/live/cnn.m3u8''';
           ch2.inAppWebPlayerUrl,
           'https://varun.myddns.me:5000/mpd/151?q=auto&pm=hd',
         );
+
+        final teleplay = Channel(
+          playlistId: 1,
+          groupId: 1,
+          channelNumber: 971,
+          name: 'Teleplay AV1 Movie',
+          streamUrl: 'http://192.168.1.4:8000/teleplay/stream/971',
+          tvgId: '971',
+        );
+        expect(teleplay.inAppWebPlayerUrl, isNull);
+        expect(teleplay.webPlayerUrl, isNull);
       },
     );
   });

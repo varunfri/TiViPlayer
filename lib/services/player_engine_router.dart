@@ -49,6 +49,26 @@ class PlayerEngineRouter {
         path.endsWith('.ism');
   }
 
+  /// Returns true when [error] looks like an HTTP/network transport failure
+  /// rather than a local hardware/codec/decoder failure.
+  static bool isNetworkOrHttpError(String error) {
+    final lower = error.toLowerCase();
+    return lower.contains('403') ||
+        lower.contains('404') ||
+        lower.contains('500') ||
+        lower.contains('502') ||
+        lower.contains('503') ||
+        lower.contains('forbidden') ||
+        lower.contains('not found') ||
+        lower.contains('timed out') ||
+        lower.contains('timeout') ||
+        lower.contains('connection reset') ||
+        lower.contains('connection refused') ||
+        lower.contains('failed to connect') ||
+        lower.contains('ffurl_read') ||
+        lower.contains('0xffffffc4');
+  }
+
   /// Categorizes raw player/network error strings into user-facing diagnostics.
   static PlaybackErrorInfo categorizeError({
     required String error,

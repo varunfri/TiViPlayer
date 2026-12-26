@@ -127,6 +127,32 @@ void main() {
       expect(notFound.isNoSignal, isTrue);
       expect(notFound.badge, 'NO SIGNAL (404)');
     });
+
+    test(
+      'distinguishes network/HTTP errors from decoder/codec failures for software fallback',
+      () {
+        expect(
+          PlayerEngineRouter.isNetworkOrHttpError('HTTP 404 Not Found'),
+          isTrue,
+        );
+        expect(
+          PlayerEngineRouter.isNetworkOrHttpError('Connection timed out'),
+          isTrue,
+        );
+        expect(
+          PlayerEngineRouter.isNetworkOrHttpError(
+            'MediaCodecVideoRenderer error: DecoderInitializationException for video/av01',
+          ),
+          isFalse,
+        );
+        expect(
+          PlayerEngineRouter.isNetworkOrHttpError(
+            'AudioSink write failed: E-AC-3 5.1 unsupported',
+          ),
+          isFalse,
+        );
+      },
+    );
   });
 
   group('PlaybackClassifier', () {

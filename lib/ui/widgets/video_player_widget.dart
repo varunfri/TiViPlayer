@@ -98,12 +98,16 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   bool _showTechnicalDetails = false;
   MobilePlayerEngine? _lastMobileEngine;
   Duration? _pendingResumePosition;
+  bool _fallbackToLibmpvSoftware = false;
+  bool _forceSoftwareDecoding = false;
 
-  bool get _useAndroidExoPlayer => PlayerEngineRouter.shouldUseAndroidExoPlayer(
-    isAndroid: AppPlatform.isAndroid,
-    enginePreference: context.read<TvStateProvider>().mobilePlayerEngine,
-    channel: widget.channel,
-  );
+  bool get _useAndroidExoPlayer =>
+      !_fallbackToLibmpvSoftware &&
+      PlayerEngineRouter.shouldUseAndroidExoPlayer(
+        isAndroid: AppPlatform.isAndroid,
+        enginePreference: context.read<TvStateProvider>().mobilePlayerEngine,
+        channel: widget.channel,
+      );
 
   /// On mobile, hardware media volume (STREAM_MUSIC) controls loudness, so keep
   /// internal player gain at full (100 / 1.0) unless explicitly muted.
@@ -163,6 +167,15 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         _initInAppWebPlayer(widget.channel!.inAppWebPlayerUrl!);
         return;
       }
+      final currentUrl = widget.channel?.streamUrl;
+      if (AppPlatform.isAndroid &&
+          !_fallbackToLibmpvSoftware &&
+          widget.channel?.hasDrm != true &&
+          currentUrl != null &&
+          !PlayerEngineRouter.isNetworkOrHttpError(err)) {
+        _switchToLibmpvSoftwareFallback(currentUrl);
+        return;
+      }
       if (_errorMessage == null) {
         setState(() {
           _setErrorMessage(err);
@@ -205,6 +218,18 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         await platform?.setProperty('audio-fallback-to-null', 'yes');
         await platform?.setProperty('mute', 'no');
         await platform?.setProperty('aid', 'auto');
+        final bool useSoftware =
+            _forceSoftwareDecoding ||
+            (mounted && !context.read<TvStateProvider>().hardwareDecoding);
+        if (useSoftware) {
+          // Software FFmpeg/dav1d decoding for 10-bit AV1 (p010) and 5.1 E-AC-3 downmix
+          await platform?.setProperty('hwdec', 'no');
+          await platform?.setProperty('vd-lavc-threads', '4');
+          await platform?.setProperty('audio-channels', 'stereo');
+        } else {
+          await platform?.setProperty('hwdec', 'auto-safe');
+          await platform?.setProperty('audio-channels', 'auto-safe');
+        }
       }
       await platform?.setProperty(
         'user-agent',
@@ -237,7 +262,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       _videoController = VideoController(
         _player!,
         configuration: VideoControllerConfiguration(
-          enableHardwareAcceleration: tvState.hardwareDecoding,
+          enableHardwareAcceleration:
+              tvState.hardwareDecoding && !_forceSoftwareDecoding,
         ),
       );
 
@@ -386,8 +412,19 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           return;
         }
 
+        final currentUrl = widget.channel?.streamUrl;
+        if (AppPlatform.isAndroid &&
+            !_forceSoftwareDecoding &&
+            widget.channel?.hasDrm != true &&
+            currentUrl != null &&
+            !PlayerEngineRouter.isNetworkOrHttpError(error)) {
+          _retryWithSoftwareDecoding(currentUrl);
+          return;
+        }
+
         if (!AppPlatform.isWeb &&
             widget.channel?.inAppWebPlayerUrl != null &&
+            !(currentUrl?.contains('/teleplay/stream/') ?? false) &&
             !_isUsingWebPlayer) {
           debugPrint(
             '[VideoPlayerWidget] Desktop stream error ($error), switching to In-App Web Player: ${widget.channel!.inAppWebPlayerUrl}',
@@ -416,6 +453,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       _retryCount = 0;
       _showTechnicalDetails = false;
       _isBuffering = false;
+      _fallbackToLibmpvSoftware = false;
+      _forceSoftwareDecoding = false;
       if (widget.channel != null) {
         _openStream(widget.channel!.streamUrl);
       } else {
@@ -488,7 +527,36 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     }
   }
 
-  Future<void> _openStream(String streamUrl) async {
+  void _switchToLibmpvSoftwareFallback(String streamUrl) {
+    if (!mounted || widget.channel?.streamUrl != streamUrl) return;
+    debugPrint(
+      '[VideoPlayerWidget] ExoPlayer failed on non-DRM stream; switching to libmpv software decoding (FFmpeg/dav1d)...',
+    );
+    _fallbackToLibmpvSoftware = true;
+    _forceSoftwareDecoding = true;
+    _disposeAndroidPlayer();
+    _disposePlayer();
+    _openStream(streamUrl, preserveFallbackFlags: true);
+  }
+
+  void _retryWithSoftwareDecoding(String streamUrl) {
+    if (!mounted || widget.channel?.streamUrl != streamUrl) return;
+    debugPrint(
+      '[VideoPlayerWidget] Hardware decoding failed; retrying with libmpv software decoding...',
+    );
+    _forceSoftwareDecoding = true;
+    _disposePlayer();
+    _openStream(streamUrl, preserveFallbackFlags: true);
+  }
+
+  Future<void> _openStream(
+    String streamUrl, {
+    bool preserveFallbackFlags = false,
+  }) async {
+    if (!preserveFallbackFlags) {
+      _fallbackToLibmpvSoftware = false;
+      _forceSoftwareDecoding = false;
+    }
     _disposeWebPlayer();
     _cancelAutoRetry();
     _bufferingDebounceTimer?.cancel();
@@ -798,6 +866,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         }
 
         if (!initializedSuccessfully) {
+          if (AppPlatform.isAndroid &&
+              !_fallbackToLibmpvSoftware &&
+              widget.channel?.hasDrm != true &&
+              !PlayerEngineRouter.isNetworkOrHttpError('${lastError ?? ''}')) {
+            _switchToLibmpvSoftwareFallback(streamUrl);
+            return;
+          }
           if (AppPlatform.isMacOS &&
               widget.channel?.inAppWebPlayerUrl != null) {
             debugPrint(
@@ -870,7 +945,16 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         }
 
         if (!openedSuccessfully) {
-          if (!AppPlatform.isWeb && widget.channel?.inAppWebPlayerUrl != null) {
+          if (AppPlatform.isAndroid &&
+              !_forceSoftwareDecoding &&
+              widget.channel?.hasDrm != true &&
+              !PlayerEngineRouter.isNetworkOrHttpError('${lastError ?? ''}')) {
+            _retryWithSoftwareDecoding(streamUrl);
+            return;
+          }
+          if (!AppPlatform.isWeb &&
+              widget.channel?.inAppWebPlayerUrl != null &&
+              !streamUrl.contains('/teleplay/stream/')) {
             debugPrint(
               '[VideoPlayerWidget] Desktop playback engine failed. Seamlessly launching In-App Web Player...',
             );

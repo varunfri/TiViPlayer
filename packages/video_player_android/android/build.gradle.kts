@@ -53,12 +53,15 @@ android {
     }
 
     dependencies {
-        val exoplayerVersion = "1.9.2"
+        val exoplayerVersion = "1.11.2"
         implementation("androidx.media3:media3-exoplayer:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-hls:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-dash:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-rtsp:${exoplayerVersion}")
         implementation("androidx.media3:media3-exoplayer-smoothstreaming:${exoplayerVersion}")
+        implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1") {
+            exclude(group = "androidx.media3")
+        }
         testImplementation("junit:junit:4.13.2")
         testImplementation("androidx.test:core:1.7.0")
         testImplementation("org.mockito:mockito-core:5.23.0")

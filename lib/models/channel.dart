@@ -44,23 +44,47 @@ class Channel {
   bool get isVod => !isLive;
   bool get hasDrm => drmType != null && drmType!.isNotEmpty;
 
+  bool get _isDirectNonJioStream {
+    final lower = streamUrl.toLowerCase();
+    final path = (Uri.tryParse(lower)?.path ?? lower);
+    return path.contains('/teleplay/') ||
+        path.contains('/stream/') ||
+        path.contains('/movie/') ||
+        path.contains('/series/') ||
+        path.contains('/vod/') ||
+        path.endsWith('.mp4') ||
+        path.endsWith('.mkv') ||
+        path.endsWith('.avi') ||
+        path.endsWith('.mov') ||
+        path.endsWith('.webm');
+  }
+
+  /// Extracts a JioTV Go numeric channel ID only when the URL actually targets
+  /// a JioTV Go endpoint (e.g. `/live/760.m3u8`, `/mpd/760`, `/live/mpd/760`, `/760`),
+  /// never for direct media/Teleplay/Xtream paths like `/teleplay/stream/971`.
+  String? _extractJioTvChannelId(Uri u) {
+    if (_isDirectNonJioStream) return null;
+    final pathMatch = RegExp(
+      r'^/(?:live/|mpd/|live/mpd/)?(\d+)(?:\.m3u8|\.mpd)?$',
+    ).firstMatch(u.path);
+    if (pathMatch != null) return pathMatch.group(1);
+
+    if (tvgId != null &&
+        RegExp(r'^\d+$').hasMatch(tvgId!) &&
+        (u.path.contains('/live/') || u.path.contains('/mpd/'))) {
+      return tvgId;
+    }
+    return null;
+  }
+
   /// Returns in-app player URL (e.g. https://server:5000/mpd/760?q=auto)
   /// which renders the pure, borderless HTML5 player with Widevine DRM and Shaka Player.
   String? get inAppWebPlayerUrl {
     try {
       final u = Uri.parse(streamUrl);
-      if (u.host.isEmpty) return null;
+      if (u.host.isEmpty || _isDirectNonJioStream) return null;
 
-      String? id;
-      if (tvgId != null && RegExp(r'^\d+$').hasMatch(tvgId!)) {
-        id = tvgId;
-      } else {
-        final match = RegExp(
-          r'/(?:live/)?(?:mpd/)?(\d+)(?:\.m3u8|\.mpd)?(?:\?|$)',
-        ).firstMatch(streamUrl);
-        id = match?.group(1);
-      }
-
+      final id = _extractJioTvChannelId(u);
       if (id != null) {
         return '${u.origin}/mpd/$id?q=auto&pm=hd';
       }
@@ -87,18 +111,9 @@ class Channel {
   String? get webPlayerUrl {
     try {
       final u = Uri.parse(streamUrl);
-      if (u.host.isEmpty) return null;
+      if (u.host.isEmpty || _isDirectNonJioStream) return null;
 
-      String? id;
-      if (tvgId != null && RegExp(r'^\d+$').hasMatch(tvgId!)) {
-        id = tvgId;
-      } else {
-        final match = RegExp(
-          r'/(?:live/)?(?:mpd/)?(\d+)(?:\.m3u8|\.mpd)?(?:\?|$)',
-        ).firstMatch(streamUrl);
-        id = match?.group(1);
-      }
-
+      final id = _extractJioTvChannelId(u);
       if (id != null) {
         return '${u.origin}/play/$id';
       }
