@@ -25,6 +25,8 @@ import 'stream_settings_dialog.dart';
 import '../widgets/desktop_pip_view.dart';
 import '../widgets/vlc_mobile_player_overlay.dart';
 import '../widgets/cached_logo_image.dart';
+import '../widgets/marquee_text.dart';
+import '../../utils/media_title_formatter.dart';
 import '../widgets/tv_focusable.dart';
 import '../widgets/tv_android_home_view.dart';
 
@@ -1694,54 +1696,71 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                                           tvState,
                                           isMobile: true,
                                         )
-                                      : Row(
-                                          children: [
-                                            // Channels Column
-                                            _buildChannelsColumn(
-                                              context,
-                                              tvState,
-                                              width: 330,
-                                              isMobile: false,
-                                            ),
-
-                                            const VerticalDivider(
-                                              color: TvTheme.borderSubtle,
-                                              width: 1,
-                                            ),
-
-                                            // EPG Details & Schedule
-                                            Expanded(
-                                              child: EpgDetailPanel(
-                                                channel:
-                                                    tvState
-                                                        .isSelectedPlaylistLocked
-                                                    ? null
-                                                    : tvState.selectedChannel,
-                                                currentProgram:
-                                                    tvState
-                                                        .isSelectedPlaylistLocked
-                                                    ? null
-                                                    : tvState.currentProgram,
-                                                upcomingPrograms:
-                                                    tvState
-                                                        .isSelectedPlaylistLocked
-                                                    ? const []
-                                                    : tvState.upcomingPrograms,
-                                                onToggleFavorite: () {
-                                                  if (tvState.selectedChannel !=
-                                                      null) {
-                                                    tvState.toggleFavorite(
-                                                      tvState.selectedChannel!,
+                                      : LayoutBuilder(
+                                          builder: (context, constraints) {
+                                            final minW = 200.0;
+                                            final maxW =
+                                                (constraints.maxWidth - 260.0)
+                                                    .clamp(
+                                                      260.0,
+                                                      constraints.maxWidth *
+                                                          0.65,
                                                     );
-                                                  }
-                                                },
-                                                onToggleFullscreen: () =>
-                                                    _enterFullscreenLandscape(
-                                                      tvState,
-                                                    ),
-                                              ),
-                                            ),
-                                          ],
+                                            final channelsWidth =
+                                                (_channelsPaneWidth ?? 330.0)
+                                                    .clamp(minW, maxW);
+                                            return Row(
+                                              children: [
+                                                _buildChannelsColumn(
+                                                  context,
+                                                  tvState,
+                                                  width: channelsWidth,
+                                                  isMobile: false,
+                                                ),
+                                                _buildChannelsResizeHandle(
+                                                  channelsWidth,
+                                                  minW: minW,
+                                                  maxW: maxW,
+                                                ),
+                                                Expanded(
+                                                  child: EpgDetailPanel(
+                                                    channel:
+                                                        tvState
+                                                            .isSelectedPlaylistLocked
+                                                        ? null
+                                                        : tvState
+                                                              .selectedChannel,
+                                                    currentProgram:
+                                                        tvState
+                                                            .isSelectedPlaylistLocked
+                                                        ? null
+                                                        : tvState
+                                                              .currentProgram,
+                                                    upcomingPrograms:
+                                                        tvState
+                                                            .isSelectedPlaylistLocked
+                                                        ? const []
+                                                        : tvState
+                                                              .upcomingPrograms,
+                                                    onToggleFavorite: () {
+                                                      if (tvState
+                                                              .selectedChannel !=
+                                                          null) {
+                                                        tvState.toggleFavorite(
+                                                          tvState
+                                                              .selectedChannel!,
+                                                        );
+                                                      }
+                                                    },
+                                                    onToggleFullscreen: () =>
+                                                        _enterFullscreenLandscape(
+                                                          tvState,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            );
+                                          },
                                         ),
                                 ),
                               ],
@@ -1780,56 +1799,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                                       width: channelsWidth,
                                       isMobile: false,
                                     ),
-                                    MouseRegion(
-                                      cursor: SystemMouseCursors.resizeColumn,
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onHorizontalDragStart: (_) => setState(
-                                          () => _isResizingChannelsPane = true,
-                                        ),
-                                        onHorizontalDragUpdate: (details) {
-                                          setState(() {
-                                            _channelsPaneWidth =
-                                                (channelsWidth +
-                                                        details.delta.dx)
-                                                    .clamp(minW, maxW);
-                                          });
-                                        },
-                                        onHorizontalDragEnd: (_) => setState(
-                                          () => _isResizingChannelsPane = false,
-                                        ),
-                                        onDoubleTap: () => setState(
-                                          () => _channelsPaneWidth = null,
-                                        ),
-                                        child: Container(
-                                          width: 10,
-                                          color: Colors.transparent,
-                                          child: Stack(
-                                            alignment: Alignment.center,
-                                            children: [
-                                              Container(
-                                                width: _isResizingChannelsPane
-                                                    ? 2
-                                                    : 1,
-                                                color: _isResizingChannelsPane
-                                                    ? TvTheme.primaryAccent
-                                                    : TvTheme.borderSubtle,
-                                              ),
-                                              Container(
-                                                width: 4,
-                                                height: 32,
-                                                decoration: BoxDecoration(
-                                                  color: _isResizingChannelsPane
-                                                      ? TvTheme.primaryAccent
-                                                      : Colors.white24,
-                                                  borderRadius:
-                                                      BorderRadius.circular(2),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
+                                    _buildChannelsResizeHandle(
+                                      channelsWidth,
+                                      minW: minW,
+                                      maxW: maxW,
                                     ),
                                   ];
                                 }(),
@@ -3414,6 +3387,57 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     );
   }
 
+  Widget _buildChannelsResizeHandle(
+    double channelsWidth, {
+    required double minW,
+    required double maxW,
+  }) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) =>
+            setState(() => _isResizingChannelsPane = true),
+        onHorizontalDragUpdate: (details) {
+          setState(() {
+            _channelsPaneWidth = (channelsWidth + details.delta.dx).clamp(
+              minW,
+              maxW,
+            );
+          });
+        },
+        onHorizontalDragEnd: (_) =>
+            setState(() => _isResizingChannelsPane = false),
+        onDoubleTap: () => setState(() => _channelsPaneWidth = null),
+        child: Container(
+          width: 10,
+          color: Colors.transparent,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                width: _isResizingChannelsPane ? 2 : 1,
+                color: _isResizingChannelsPane
+                    ? TvTheme.primaryAccent
+                    : TvTheme.borderSubtle,
+              ),
+              Container(
+                width: 4,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: _isResizingChannelsPane
+                      ? TvTheme.primaryAccent
+                      : Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildChannelsColumn(
     BuildContext context,
     TvStateProvider tvState, {
@@ -3764,36 +3788,55 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 clipBehavior: Clip.antiAlias,
-                padding: const EdgeInsets.all(6),
+                padding: channel.isVod
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.all(6),
                 child: channel.logoUrl != null
                     ? CachedLogoImage(
                         url: channel.logoUrl!,
-                        fit: BoxFit.contain,
-                        fallback: const Icon(
-                          Icons.live_tv_rounded,
+                        fit: channel.isVod ? BoxFit.cover : BoxFit.contain,
+                        fallback: Icon(
+                          channel.isVod
+                              ? Icons.movie_rounded
+                              : Icons.live_tv_rounded,
                           color: TvTheme.primaryAccent,
                           size: 26,
                         ),
                       )
-                    : const Icon(
-                        Icons.live_tv_rounded,
+                    : Icon(
+                        channel.isVod
+                            ? Icons.movie_rounded
+                            : Icons.live_tv_rounded,
                         color: TvTheme.primaryAccent,
                         size: 26,
                       ),
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              channel.name,
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.2,
-                fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
-                color: isPlaying ? Colors.white : TvTheme.textBright,
-              ),
+            Builder(
+              builder: (context) {
+                final cleanName = MediaTitleFormatter.cleanTitle(channel.name);
+                final titleStyle = TextStyle(
+                  fontSize: 11.5,
+                  height: 1.2,
+                  fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
+                  color: isPlaying ? Colors.white : TvTheme.textBright,
+                );
+                if (isSelected || isPlaying) {
+                  return MarqueeText(
+                    cleanName,
+                    textAlign: TextAlign.center,
+                    style: titleStyle,
+                  );
+                }
+                return Text(
+                  cleanName,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: titleStyle,
+                );
+              },
             ),
           ],
         ),

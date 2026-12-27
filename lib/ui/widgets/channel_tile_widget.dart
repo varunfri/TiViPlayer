@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import '../../models/channel.dart';
 import '../../models/epg_program.dart';
 import '../../ui/theme.dart';
+import '../../utils/media_title_formatter.dart';
 import 'cached_logo_image.dart';
+import 'marquee_text.dart';
 
 class ChannelTileWidget extends StatefulWidget {
   final Channel channel;
@@ -157,11 +159,9 @@ class _ChannelTileWidgetState extends State<ChannelTileWidget> {
                   children: [
                     Row(
                       children: [
-                        Flexible(
-                          child: Text(
-                            widget.channel.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                        Expanded(
+                          child: MarqueeText(
+                            MediaTitleFormatter.cleanTitle(widget.channel.name),
                             style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(
                                   fontWeight: hasHighlight

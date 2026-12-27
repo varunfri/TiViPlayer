@@ -11,6 +11,7 @@ import 'package:tv_player_app/services/http_overrides.dart';
 import 'package:tv_player_app/services/playback_classifier.dart';
 import 'package:tv_player_app/services/player_engine_router.dart';
 import 'package:tv_player_app/ui/widgets/epg_grid_view.dart';
+import 'package:tv_player_app/utils/media_title_formatter.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -153,6 +154,43 @@ void main() {
         );
       },
     );
+
+    test(
+      'MediaTitleFormatter cleans special chars and extracts VOD badges',
+      () {
+        final parsed = MediaTitleFormatter.parse(
+          'Baby.Driver.2017.1080p.AMZN.WEB-DL.AV1.English.DDP.5.1.512K-.mkv',
+        );
+        expect(parsed.displayTitle, 'Baby Driver');
+        expect(parsed.year, '2017');
+        expect(parsed.quality, '1080P');
+        expect(parsed.codec, 'AV1');
+        expect(parsed.audio, 'DDP 5.1');
+
+        expect(
+          MediaTitleFormatter.cleanTitle('Hi_Nanna_2023_Telugu_HQ_HDRip'),
+          'Hi Nanna 2023 Telugu HQ HDRip',
+        );
+        expect(MediaTitleFormatter.cleanTitle('BBC-Brit'), 'BBC-Brit');
+      },
+    );
+
+    test('MediaTitleFormatter cleans special chars and extracts VOD badges', () {
+      final parsed = MediaTitleFormatter.parse(
+        'Baby.Driver.2017.1080p.AMZN.WEB-DL.AV1.English.DDP.5.1.512K-.mkv',
+      );
+      expect(parsed.displayTitle, 'Baby Driver');
+      expect(parsed.year, '2017');
+      expect(parsed.quality, '1080P');
+      expect(parsed.codec, 'AV1');
+      expect(parsed.audio, 'DDP 5.1');
+
+      expect(
+        MediaTitleFormatter.cleanTitle('Hi_Nanna_2023_Telugu_HQ_HDRip'),
+        'Hi Nanna 2023 Telugu HQ HDRip',
+      );
+      expect(MediaTitleFormatter.cleanTitle('BBC-Brit'), 'BBC-Brit');
+    });
   });
 
   group('PlaybackClassifier', () {
