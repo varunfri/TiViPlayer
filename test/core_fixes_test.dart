@@ -763,6 +763,31 @@ void main() {
       },
     );
 
+    test(
+      'getPlaybackPosition falls back to media_history when playback_positions misses',
+      () async {
+        final db = DatabaseService.instance;
+        const url = 'https://vod.test.invalid/movie-fallback.mp4';
+        await db.clearPlaybackPosition(url);
+        await db.upsertMediaHistory(
+          streamUrl: url,
+          channelName: 'Fallback Movie',
+          isVod: true,
+          positionMs: 125000,
+          durationMs: 3600000,
+        );
+
+        final resumed = await db.getPlaybackPosition(url);
+        expect(resumed, const Duration(milliseconds: 125000));
+
+        // Near-end timestamp in media_history should not resume
+        await db.updateMediaHistoryPosition(url, 3595000, 3600000);
+        expect(await db.getPlaybackPosition(url), isNull);
+
+        await db.deleteMediaHistoryEntry(url);
+      },
+    );
+
     testWidgets(
       'EpgGridView hides channels and EPG timeline when playlist is locked',
       (WidgetTester tester) async {

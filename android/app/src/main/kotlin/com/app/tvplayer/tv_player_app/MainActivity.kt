@@ -63,6 +63,8 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         const val ACTION_PIP_PLAY_PAUSE = "com.app.tvplayer.ACTION_PIP_PLAY_PAUSE"
         const val ACTION_PIP_NEXT_CHANNEL = "com.app.tvplayer.ACTION_PIP_NEXT_CHANNEL"
+        const val ACTION_PIP_REWIND_5 = "com.app.tvplayer.ACTION_PIP_REWIND_5"
+        const val ACTION_PIP_FORWARD_5 = "com.app.tvplayer.ACTION_PIP_FORWARD_5"
         const val ACTION_PACKAGE_INSTALL_RESULT = "com.app.tvplayer.ACTION_PACKAGE_INSTALL_RESULT"
     }
 
@@ -109,14 +111,22 @@ class MainActivity : FlutterFragmentActivity() {
 
     private var playPausePendingIntent: PendingIntent? = null
     private var nextPendingIntent: PendingIntent? = null
+    private var rewind5PendingIntent: PendingIntent? = null
+    private var forward5PendingIntent: PendingIntent? = null
 
     private val pipActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
+                ACTION_PIP_REWIND_5 -> {
+                    pipChannel?.invokeMethod("rewind5", null)
+                }
                 ACTION_PIP_PLAY_PAUSE -> {
                     currentIsPlaying = !currentIsPlaying
                     updatePipParamsAndActions(currentIsPlaying)
                     pipChannel?.invokeMethod("togglePlayPause", null)
+                }
+                ACTION_PIP_FORWARD_5 -> {
+                    pipChannel?.invokeMethod("forward5", null)
                 }
                 ACTION_PIP_NEXT_CHANNEL -> {
                     pipChannel?.invokeMethod("nextChannel", null)
@@ -344,11 +354,29 @@ class MainActivity : FlutterFragmentActivity() {
             nextIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
+        val rewind5Intent = Intent(ACTION_PIP_REWIND_5).setPackage(packageName)
+        rewind5PendingIntent = PendingIntent.getBroadcast(
+            this,
+            103,
+            rewind5Intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val forward5Intent = Intent(ACTION_PIP_FORWARD_5).setPackage(packageName)
+        forward5PendingIntent = PendingIntent.getBroadcast(
+            this,
+            104,
+            forward5Intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun registerPipReceiver() {
         val filter = IntentFilter().apply {
+            addAction(ACTION_PIP_REWIND_5)
             addAction(ACTION_PIP_PLAY_PAUSE)
+            addAction(ACTION_PIP_FORWARD_5)
             addAction(ACTION_PIP_NEXT_CHANNEL)
         }
         try {
@@ -440,6 +468,20 @@ class MainActivity : FlutterFragmentActivity() {
 
         val actions = mutableListOf<RemoteAction>()
         try {
+            if (rewind5PendingIntent != null) {
+                val rewindIcon = Icon.createWithResource(
+                    this,
+                    android.R.drawable.ic_media_rew
+                )
+                actions.add(
+                    RemoteAction(
+                        rewindIcon,
+                        "Rewind 5s",
+                        "Rewind 5 seconds",
+                        rewind5PendingIntent!!
+                    )
+                )
+            }
             if (playPausePendingIntent != null) {
                 val playPauseIcon = Icon.createWithResource(
                     this,
@@ -452,6 +494,20 @@ class MainActivity : FlutterFragmentActivity() {
                     playPausePendingIntent!!
                 )
                 actions.add(playPauseAction)
+            }
+            if (forward5PendingIntent != null) {
+                val forwardIcon = Icon.createWithResource(
+                    this,
+                    android.R.drawable.ic_media_ff
+                )
+                actions.add(
+                    RemoteAction(
+                        forwardIcon,
+                        "Forward 5s",
+                        "Forward 5 seconds",
+                        forward5PendingIntent!!
+                    )
+                )
             }
         } catch (e: Exception) {
             e.printStackTrace()

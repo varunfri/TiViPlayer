@@ -817,9 +817,23 @@ class DatabaseService {
       whereArgs: [streamUrl],
       limit: 1,
     );
-    if (rows.isEmpty) return null;
-    final posMs = rows.first['position_ms'] as int? ?? 0;
-    final durMs = rows.first['duration_ms'] as int? ?? 0;
+    int posMs = 0;
+    int durMs = 0;
+    if (rows.isNotEmpty) {
+      posMs = rows.first['position_ms'] as int? ?? 0;
+      durMs = rows.first['duration_ms'] as int? ?? 0;
+    } else {
+      final historyRows = await db.query(
+        'media_history',
+        columns: ['position_ms', 'duration_ms'],
+        where: 'stream_url = ?',
+        whereArgs: [streamUrl],
+        limit: 1,
+      );
+      if (historyRows.isEmpty) return null;
+      posMs = historyRows.first['position_ms'] as int? ?? 0;
+      durMs = historyRows.first['duration_ms'] as int? ?? 0;
+    }
     if (posMs <= 3000) return null;
     if (durMs > 15000 && posMs >= durMs - 10000) return null;
     return Duration(milliseconds: posMs);

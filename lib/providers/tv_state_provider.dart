@@ -1222,6 +1222,12 @@ class TvStateProvider extends ChangeNotifier {
         onNextChannel: () {
           playNextChannel();
         },
+        onRewind5: () {
+          seekRelative(const Duration(seconds: -5));
+        },
+        onForward5: () {
+          seekRelative(const Duration(seconds: 5));
+        },
       );
       await RecordingScheduler.instance.initialize();
       _persistedSettings = await _db.getAllSettings();
@@ -2221,6 +2227,7 @@ class TvStateProvider extends ChangeNotifier {
     _selectedChannel = channel;
     _activePlayingChannel = channel;
     _manifestIsVod = null;
+    _lastSavedPositionAt = null;
     _playbackPosition = Duration.zero;
     _playbackDuration = Duration.zero;
     _playbackBuffer = Duration.zero;

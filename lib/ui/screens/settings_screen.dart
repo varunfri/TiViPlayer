@@ -12,7 +12,9 @@ import 'recordings_screen.dart';
 
 /// Dedicated full-screen Settings page with clean categorized sections.
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key});
+  final VoidCallback? onClose;
+
+  const SettingsScreen({super.key, this.onClose});
 
   String _scaleModeLabel(VideoScaleMode mode) {
     switch (mode) {
@@ -60,10 +62,14 @@ class SettingsScreen extends StatelessWidget {
         backgroundColor: TvTheme.surface,
         elevation: 0,
         scrolledUnderElevation: 0,
-        // leading: IconButton(
-        //   icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-        //   onPressed: () => Navigator.of(context).pop(),
-        // ),
+        automaticallyImplyLeading: onClose == null,
+        leading: onClose != null
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                tooltip: 'Back',
+                onPressed: onClose,
+              )
+            : null,
         title: const Text(
           'Settings',
           style: TextStyle(

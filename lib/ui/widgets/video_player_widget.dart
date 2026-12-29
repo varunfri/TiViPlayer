@@ -239,10 +239,27 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         capabilities: capabilities,
       );
       if (AppPlatform.isAndroid) {
-        await platform?.setProperty('audio-spdif', spdif);
-        await platform?.setProperty('audio-channels', channels);
+        try {
+          await platform?.setProperty('audio-spdif', spdif);
+        } catch (e) {
+          debugPrint('[VideoPlayerWidget] audio-spdif update failed: $e');
+        }
+        try {
+          await platform?.setProperty('audio-channels', channels);
+        } catch (e) {
+          debugPrint('[VideoPlayerWidget] audio-channels update failed: $e');
+        }
       }
-      await platform?.setProperty('af', filters);
+      try {
+        await platform?.setProperty('af', filters);
+      } catch (e) {
+        debugPrint(
+          '[VideoPlayerWidget] af filter unsupported ("$filters"): $e',
+        );
+        try {
+          await platform?.setProperty('af', '');
+        } catch (_) {}
+      }
       debugPrint(
         '[VideoPlayerWidget][mpv] liveAudio route=${capabilities.activeRoute.name} mode=${outputMode.name} spdif="$spdif" channels=$channels enhance=${enhancementMode.name} af="$filters"',
       );
@@ -304,7 +321,16 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         isPassthroughActive: spdif.isNotEmpty,
         capabilities: capabilities,
       );
-      await platform?.setProperty('af', filters);
+      try {
+        await platform?.setProperty('af', filters);
+      } catch (e) {
+        debugPrint(
+          '[VideoPlayerWidget] af filter unsupported ("$filters"): $e',
+        );
+        try {
+          await platform?.setProperty('af', '');
+        } catch (_) {}
+      }
       await platform?.setProperty(
         'user-agent',
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
@@ -623,9 +649,21 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _openStream(streamUrl, preserveFallbackFlags: true);
   }
 
+  Duration? _currentLivePosition() {
+    if (_useAndroidExoPlayer && _androidController != null) {
+      return _androidController!.value.position;
+    }
+    if (_player != null) {
+      return _player!.state.position;
+    }
+    return null;
+  }
+
   Future<void> _openStream(
     String streamUrl, {
     bool preserveFallbackFlags = false,
+    Duration? overrideResumePosition,
+    bool awaitEngineDisposal = false,
   }) async {
     if (!preserveFallbackFlags) {
       _fallbackToLibmpvSoftware = false;
@@ -638,15 +676,25 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     final tvState = context.read<TvStateProvider>();
     final double initialVolume = tvState.volume;
     final double initialPlaybackRate = tvState.playbackRate;
-    try {
-      _pendingResumePosition = await tvState.getSavedPlaybackPosition(
-        streamUrl,
-      );
-    } catch (_) {}
+    if (overrideResumePosition != null &&
+        overrideResumePosition > const Duration(seconds: 3)) {
+      _pendingResumePosition = overrideResumePosition;
+    } else {
+      try {
+        _pendingResumePosition = await tvState.getSavedPlaybackPosition(
+          streamUrl,
+        );
+      } catch (_) {}
+    }
     if (!mounted) return;
     if (_useAndroidExoPlayer) {
       // Dispose inactive libmpv engine before initializing ExoPlayer to prevent TV memory leaks.
-      _disposePlayer();
+      if (awaitEngineDisposal) {
+        await _disposePlayerAsync();
+      } else {
+        _disposePlayer();
+      }
+      if (!mounted) return;
       tvState.registerPlaybackRateCallback((rate) {
         _androidController?.setPlaybackSpeed(rate);
       });
@@ -657,7 +705,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         await _androidController?.seekTo(target);
       });
     } else if (!AppPlatform.isWeb) {
-      _disposeAndroidPlayer();
+      if (awaitEngineDisposal) {
+        await _disposeAndroidPlayerAsync();
+        await _disposePlayerAsync();
+      } else {
+        _disposeAndroidPlayer();
+      }
+      if (!mounted) return;
       _ensurePlayerInitialized();
     }
 
@@ -1006,6 +1060,17 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                 _effectiveMpvVolume(initialVolume, widget.isMuted),
               );
               await _player!.setRate(initialPlaybackRate);
+              final openDuration = _player!.state.duration;
+              if (_pendingResumePosition != null &&
+                  openDuration > const Duration(seconds: 15) &&
+                  _pendingResumePosition! <
+                      openDuration - const Duration(seconds: 10)) {
+                final target = _pendingResumePosition!;
+                _pendingResumePosition = null;
+                try {
+                  await _player!.seek(target);
+                } catch (_) {}
+              }
               openedSuccessfully = true;
               break;
             } catch (desktopErr) {
@@ -1399,6 +1464,30 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _isInitialized = false;
   }
 
+  Future<void> _disposeAndroidPlayerAsync() async {
+    _disposeWebPlayer();
+    _bufferingDebounceTimer?.cancel();
+    _bufferingWatchdogTimer?.cancel();
+    try {
+      final provider = context.read<TvStateProvider>();
+      provider.registerVolumeCallback(null);
+      provider.registerSeekCallback(null);
+    } catch (_) {}
+    final old = _androidController;
+    _androidController = null;
+    if (old != null) {
+      old.removeListener(_onAndroidControllerUpdate);
+      try {
+        await old.pause().timeout(const Duration(milliseconds: 500));
+      } catch (_) {}
+      try {
+        await old.dispose().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+    _isBuffering = false;
+    _isInitialized = false;
+  }
+
   Future<void> _stopNativePlayback() async {
     _bufferingDebounceTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
@@ -1462,8 +1551,60 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _isInitialized = false;
   }
 
+  Future<void> _disposePlayerAsync() async {
+    _disposeWebPlayer();
+    _bufferingDebounceTimer?.cancel();
+    _bufferingWatchdogTimer?.cancel();
+    _bufferingSubscription?.cancel();
+    _errorSubscription?.cancel();
+    _playingSubscription?.cancel();
+    _positionSubscription?.cancel();
+    _durationSubscription?.cancel();
+    _bufferSubscription?.cancel();
+    _logSubscription?.cancel();
+    _bufferingSubscription = null;
+    _errorSubscription = null;
+    _playingSubscription = null;
+    _positionSubscription = null;
+    _durationSubscription = null;
+    _bufferSubscription = null;
+    _logSubscription = null;
+    _mpvConfigured = false;
+    final playerToDispose = _player;
+    _player = null;
+    _videoController = null;
+    if (playerToDispose != null) {
+      try {
+        final provider = context.read<TvStateProvider>();
+        if (provider.activePlayer == playerToDispose) {
+          provider.registerPlayer(null);
+          provider.registerSeekCallback(null);
+        }
+      } catch (_) {}
+      try {
+        await playerToDispose.stop().timeout(const Duration(milliseconds: 500));
+      } catch (_) {}
+      try {
+        await playerToDispose.dispose().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+    _isBuffering = false;
+    _isInitialized = false;
+  }
+
   @override
   void dispose() {
+    try {
+      final provider = context.read<TvStateProvider>();
+      final livePos = _currentLivePosition();
+      final liveDur = _useAndroidExoPlayer
+          ? _androidController?.value.duration
+          : _player?.state.duration;
+      if (livePos != null && liveDur != null && liveDur > Duration.zero) {
+        provider.updatePlaybackProgress(position: livePos, duration: liveDur);
+      }
+      provider.flushPlaybackPosition();
+    } catch (_) {}
     ScreenWakeService.keepScreenOn(false);
     if (AppPlatform.isAndroid) {
       SystemPipService.abandonAudioFocus().ignore();
@@ -2783,33 +2924,50 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         AppPlatform.isAndroid &&
         _lastAudioRoute != null &&
         _lastAudioRoute != currentAudioCaps.activeRoute;
-    if ((engineChanged || audioModeChanged) && AppPlatform.isAndroid) {
+    if (engineChanged && AppPlatform.isAndroid) {
       _lastMobileEngine = currentEngine;
       _lastAudioOutputMode = currentAudioMode;
+      _lastAudioEnhancementMode = currentEnhanceMode;
+      _lastAudioRoute = currentAudioCaps.activeRoute;
       if (widget.channel != null) {
+        final streamUrl = widget.channel!.streamUrl;
+        final livePos = _currentLivePosition();
+        final liveDur = _useAndroidExoPlayer
+            ? _androidController?.value.duration
+            : _player?.state.duration;
+        final tvState = context.read<TvStateProvider>();
+        if (livePos != null && liveDur != null && liveDur > Duration.zero) {
+          tvState.updatePlaybackProgress(position: livePos, duration: liveDur);
+        }
+        tvState.flushPlaybackPosition();
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && widget.channel != null) {
+          if (mounted && widget.channel?.streamUrl == streamUrl) {
             _fallbackToLibmpvSoftware = false;
             _forceSoftwareDecoding = false;
-            _disposeAndroidPlayer();
-            _disposePlayer();
-            _openStream(widget.channel!.streamUrl);
+            _openStream(
+              streamUrl,
+              overrideResumePosition: livePos,
+              awaitEngineDisposal: true,
+            );
           }
         });
       }
-    } else if (enhanceChanged || routeChanged) {
+    } else if (audioModeChanged || enhanceChanged || routeChanged) {
+      _lastAudioOutputMode = currentAudioMode;
       _lastAudioEnhancementMode = currentEnhanceMode;
       _lastAudioRoute = currentAudioCaps.activeRoute;
       if (widget.channel != null) {
         final hwEnabled = context.read<TvStateProvider>().hardwareDecoding;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          _applyLiveMpvAudioSettings(
-            outputMode: currentAudioMode,
-            enhancementMode: currentEnhanceMode,
-            capabilities: currentAudioCaps,
-            hwDecodingEnabled: hwEnabled,
-          );
+          if (!_useAndroidExoPlayer && _player != null) {
+            _applyLiveMpvAudioSettings(
+              outputMode: currentAudioMode,
+              enhancementMode: currentEnhanceMode,
+              capabilities: currentAudioCaps,
+              hwDecodingEnabled: hwEnabled,
+            );
+          }
           if (routeChanged &&
               currentAudioCaps.activeRoute != AudioOutputRoute.unknown) {
             TvToast.show(context, currentAudioCaps.summaryLabel);

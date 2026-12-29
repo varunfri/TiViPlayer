@@ -18,12 +18,16 @@ class SystemPipService {
   static final List<void Function(bool inPip)> _listeners = [];
   static VoidCallback? _onTogglePlayPause;
   static VoidCallback? _onNextChannel;
+  static VoidCallback? _onRewind5;
+  static VoidCallback? _onForward5;
 
   /// Initialize native callback listeners for PiP mode change events and native PiP actions
   static void initialize({
     void Function(bool inPip)? onPipChanged,
     VoidCallback? onTogglePlayPause,
     VoidCallback? onNextChannel,
+    VoidCallback? onRewind5,
+    VoidCallback? onForward5,
   }) {
     if (onPipChanged != null) {
       _listeners.add(onPipChanged);
@@ -33,6 +37,12 @@ class SystemPipService {
     }
     if (onNextChannel != null) {
       _onNextChannel = onNextChannel;
+    }
+    if (onRewind5 != null) {
+      _onRewind5 = onRewind5;
+    }
+    if (onForward5 != null) {
+      _onForward5 = onForward5;
     }
     if (_initialized) return;
     _initialized = true;
@@ -51,6 +61,12 @@ class SystemPipService {
           break;
         case 'nextChannel':
           _onNextChannel?.call();
+          break;
+        case 'rewind5':
+          _onRewind5?.call();
+          break;
+        case 'forward5':
+          _onForward5?.call();
           break;
         case 'onAudioCapabilitiesChanged':
           final args = call.arguments;

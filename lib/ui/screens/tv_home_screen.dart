@@ -51,7 +51,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   bool _isResizingChannelsPane = false;
   bool _isMobileSearchOpen = false;
   int _mobileNavIndex =
-      0; // 0: Playlists, 1: Channels, 2: Guide, 3: Favorites, 4: DVR
+      0; // 0: Playlists, 1: Channels, 2: Guide, 3: Favorites, 4: Settings
+  bool _autoPipForNav = false;
+  bool _showDesktopSettingsOverlay = false;
   Playlist? _openedPlaylistInTab;
   Timer? _osdHideTimer;
   int? _lastPlayedChannelId;
@@ -112,6 +114,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   void _onPipChanged(bool inPip) {
     if (inPip && mounted) {
       _flushPlaybackPosition();
+      if (_showDesktopSettingsOverlay) {
+        setState(() => _showDesktopSettingsOverlay = false);
+      }
+      _autoPipForNav = false;
       if (AppPlatform.isHandheldMobile) {
         SystemChrome.setPreferredOrientations([
           DeviceOrientation.portraitUp,
@@ -284,6 +290,14 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       }
       return;
     }
+    if (_showDesktopSettingsOverlay) {
+      setState(() => _showDesktopSettingsOverlay = false);
+      if (_autoPipForNav) {
+        _autoPipForNav = false;
+        tvState.setPipMode(false);
+      }
+      return;
+    }
     if (tvState.isDesktopPip) {
       tvState.exitDesktopPip();
       return;
@@ -329,11 +343,16 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         return;
       }
       if (tvState.isPipMode) {
+        _autoPipForNav = false;
         tvState.setPipMode(false);
         return;
       }
       if (_mobileNavIndex != 0 && _mobileNavIndex != 1) {
         setState(() => _mobileNavIndex = 1);
+        if (_autoPipForNav) {
+          _autoPipForNav = false;
+          tvState.setPipMode(false);
+        }
         tvState.setViewMode(TvViewMode.quickOverlay);
         return;
       }
@@ -984,7 +1003,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final tvState = context.watch<TvStateProvider>();
-    final isFloatingPip = tvState.isPipMode && tvState.isEpgOverlayVisible;
+    final isFloatingPip =
+        tvState.isPipMode &&
+        (tvState.isEpgOverlayVisible || _showDesktopSettingsOverlay);
     final size = MediaQuery.sizeOf(context);
     final orientation = MediaQuery.orientationOf(context);
     final isTv = AppPlatform.isAndroidTV;
@@ -1524,6 +1545,15 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             _mobileNavIndex = idx;
             if (idx != 0) _openedPlaylistInTab = null;
           });
+          if (idx != 1 &&
+              tvState.activePlayingChannel != null &&
+              !tvState.isPipMode) {
+            _autoPipForNav = true;
+            tvState.setPipMode(true);
+          } else if (idx == 1 && _autoPipForNav) {
+            _autoPipForNav = false;
+            tvState.setPipMode(false);
+          }
           if (idx == 1) {
             if (tvState.isFavoritesOnly) tvState.toggleFavoritesFilter();
             tvState.setViewMode(TvViewMode.quickOverlay);
@@ -1857,7 +1887,21 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               ),
           ],
 
-          // 3. FLOATING PiP WINDOW (when browsing guide in PiP mode)
+          // 2.5 INLINE APP SETTINGS OVERLAY (keeps player mounted & PiP floating on top)
+          if (_showDesktopSettingsOverlay)
+            Positioned.fill(
+              child: SettingsScreen(
+                onClose: () {
+                  setState(() => _showDesktopSettingsOverlay = false);
+                  if (_autoPipForNav) {
+                    _autoPipForNav = false;
+                    tvState.setPipMode(false);
+                  }
+                },
+              ),
+            ),
+
+          // 3. FLOATING PiP WINDOW (when browsing guide or settings in PiP mode)
           if (isFloatingPip)
             _buildFloatingPipCard(
               context,
@@ -2239,10 +2283,17 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       viewportSize: size,
       bottomOffset: bottomOffset ?? (isMobile ? 16.0 : 24.0),
       onExpand: () {
+        _autoPipForNav = false;
+        if (_showDesktopSettingsOverlay) {
+          setState(() => _showDesktopSettingsOverlay = false);
+        }
         tvState.setPipMode(false);
         _enterFullscreenLandscape(tvState);
       },
-      onClose: () => tvState.setPipMode(false),
+      onClose: () {
+        _autoPipForNav = false;
+        tvState.setPipMode(false);
+      },
     );
   }
 
@@ -2866,9 +2917,11 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             icon: Icons.settings_outlined,
             tooltip: 'App Settings',
             onTap: () {
-              Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+              setState(() => _showDesktopSettingsOverlay = true);
+              if (tvState.activePlayingChannel != null && !tvState.isPipMode) {
+                _autoPipForNav = true;
+                tvState.setPipMode(true);
+              }
             },
           ),
 

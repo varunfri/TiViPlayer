@@ -228,20 +228,22 @@ class _DesktopPipViewState extends State<DesktopPipView> {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              // Previous Channel
+                              // Rewind 5s
                               IconButton(
                                 icon: const Icon(
-                                  Icons.skip_previous_rounded,
+                                  Icons.replay_5_rounded,
                                   size: 20,
                                   color: Colors.white,
                                 ),
-                                tooltip: 'Previous Channel',
+                                tooltip: 'Rewind 5s',
                                 constraints: const BoxConstraints(
                                   minWidth: 32,
                                   minHeight: 32,
                                 ),
                                 padding: EdgeInsets.zero,
-                                onPressed: () => tvState.playPreviousChannel(),
+                                onPressed: () => tvState.seekRelative(
+                                  const Duration(seconds: -5),
+                                ),
                               ),
                               const SizedBox(width: 8),
                               // Play / Pause
@@ -260,6 +262,24 @@ class _DesktopPipViewState extends State<DesktopPipView> {
                                 ),
                                 padding: EdgeInsets.zero,
                                 onPressed: () => tvState.togglePlayPause(),
+                              ),
+                              const SizedBox(width: 8),
+                              // Forward 5s
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.forward_5_rounded,
+                                  size: 20,
+                                  color: Colors.white,
+                                ),
+                                tooltip: 'Forward 5s',
+                                constraints: const BoxConstraints(
+                                  minWidth: 32,
+                                  minHeight: 32,
+                                ),
+                                padding: EdgeInsets.zero,
+                                onPressed: () => tvState.seekRelative(
+                                  const Duration(seconds: 5),
+                                ),
                               ),
                               const Spacer(),
                               // Mute / Unmute
