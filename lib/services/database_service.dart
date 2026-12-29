@@ -7,6 +7,7 @@ import '../models/playlist.dart';
 import '../models/channel_group.dart';
 import '../models/channel.dart';
 import '../models/epg_program.dart';
+import '../models/media_history_entry.dart';
 import '../models/recording_item.dart';
 
 class DatabaseService {
@@ -93,6 +94,27 @@ class DatabaseService {
         updated_at INTEGER NOT NULL
       )
     ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS media_history (
+        stream_url TEXT PRIMARY KEY,
+        channel_id INTEGER,
+        playlist_id INTEGER,
+        group_id INTEGER,
+        channel_name TEXT NOT NULL,
+        channel_logo TEXT,
+        group_name TEXT,
+        is_vod INTEGER NOT NULL DEFAULT 0,
+        position_ms INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        play_count INTEGER NOT NULL DEFAULT 1,
+        last_played_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_media_history_last_played ON media_history(last_played_at DESC);',
+    );
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS recordings (
@@ -810,6 +832,134 @@ class DatabaseService {
       where: 'stream_url = ?',
       whereArgs: [streamUrl],
     );
+  }
+
+  /// Inserts or updates a playback history entry. When [incrementPlayCount] is
+  /// true (explicit stream start), `play_count` is incremented and `last_played_at`
+  /// is refreshed; existing VOD resume timestamps are preserved unless provided.
+  Future<void> upsertMediaHistory({
+    required String streamUrl,
+    int? channelId,
+    int? playlistId,
+    int? groupId,
+    required String channelName,
+    String? channelLogo,
+    String? groupName,
+    required bool isVod,
+    int? positionMs,
+    int? durationMs,
+    bool incrementPlayCount = true,
+  }) async {
+    if (streamUrl.isEmpty) return;
+    final db = await database;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final existing = await db.query(
+      'media_history',
+      where: 'stream_url = ?',
+      whereArgs: [streamUrl],
+      limit: 1,
+    );
+    final prev = existing.isNotEmpty ? existing.first : null;
+    final nextPlayCount = incrementPlayCount
+        ? ((prev?['play_count'] as int? ?? 0) + 1)
+        : (prev?['play_count'] as int? ?? 1);
+    final nextPositionMs = positionMs ?? (prev?['position_ms'] as int? ?? 0);
+    final nextDurationMs = durationMs ?? (prev?['duration_ms'] as int? ?? 0);
+    final nextLastPlayedAt = incrementPlayCount
+        ? nowMs
+        : (prev?['last_played_at'] as int? ?? nowMs);
+
+    await db.insert('media_history', {
+      'stream_url': streamUrl,
+      'channel_id': channelId ?? prev?['channel_id'],
+      'playlist_id': playlistId ?? prev?['playlist_id'],
+      'group_id': groupId ?? prev?['group_id'],
+      'channel_name': channelName,
+      'channel_logo': channelLogo ?? prev?['channel_logo'],
+      'group_name': groupName ?? prev?['group_name'],
+      'is_vod': isVod ? 1 : 0,
+      'position_ms': nextPositionMs,
+      'duration_ms': nextDurationMs,
+      'play_count': nextPlayCount,
+      'last_played_at': nextLastPlayedAt,
+      'updated_at': nowMs,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> updateMediaHistoryPosition(
+    String streamUrl,
+    int positionMs,
+    int durationMs,
+  ) async {
+    if (streamUrl.isEmpty) return;
+    final db = await database;
+    await db.update(
+      'media_history',
+      {
+        'position_ms': positionMs,
+        'duration_ms': durationMs,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'stream_url = ?',
+      whereArgs: [streamUrl],
+    );
+  }
+
+  Future<List<MediaHistoryEntry>> getMediaHistory({
+    int limit = 50,
+    bool? isVod,
+  }) async {
+    final db = await database;
+    final rows = await db.query(
+      'media_history',
+      where: isVod == null ? null : 'is_vod = ?',
+      whereArgs: isVod == null ? null : [isVod ? 1 : 0],
+      orderBy: 'last_played_at DESC',
+      limit: limit,
+    );
+    return rows.map(MediaHistoryEntry.fromMap).toList();
+  }
+
+  Future<MediaHistoryEntry?> getMediaHistoryEntry(String streamUrl) async {
+    final db = await database;
+    final rows = await db.query(
+      'media_history',
+      where: 'stream_url = ?',
+      whereArgs: [streamUrl],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return MediaHistoryEntry.fromMap(rows.first);
+  }
+
+  Future<void> deleteMediaHistoryEntry(String streamUrl) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(
+        'media_history',
+        where: 'stream_url = ?',
+        whereArgs: [streamUrl],
+      );
+      await txn.delete(
+        'playback_positions',
+        where: 'stream_url = ?',
+        whereArgs: [streamUrl],
+      );
+    });
+  }
+
+  /// Clears stored playback history, VOD resume positions, and last-played stream keys.
+  Future<void> clearMediaHistory() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('media_history');
+      await txn.delete('playback_positions');
+      await txn.delete(
+        'app_settings',
+        where:
+            "key LIKE 'last_channel_%' OR key LIKE '%_last_channel_%' OR key LIKE 'last_group_%' OR key LIKE '%_last_group_%' OR key LIKE 'last_playlist_%'",
+      );
+    });
   }
 
   Future<void> saveSettings(Map<String, String> entries) async {

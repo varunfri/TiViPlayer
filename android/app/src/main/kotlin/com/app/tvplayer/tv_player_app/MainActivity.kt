@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
@@ -39,6 +40,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var currentNumerator: Int = 16
     private var currentDenominator: Int = 9
     private var currentIsPlaying: Boolean = true
+    private var currentSourceRect: Rect? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener {
@@ -213,10 +215,12 @@ class MainActivity : FlutterFragmentActivity() {
                     val num = call.argument<Int>("numerator") ?: 16
                     val den = call.argument<Int>("denominator") ?: 9
                     val isPlaying = call.argument<Boolean>("isPlaying") ?: true
+                    val rect = parseSourceRect(call.argument<Map<String, Any>>("sourceRect"))
                     currentNumerator = num
                     currentDenominator = den
                     currentIsPlaying = isPlaying
-                    val entered = enterPipMode(num, den, isPlaying)
+                    if (rect != null) currentSourceRect = rect
+                    val entered = enterPipMode(num, den, isPlaying, currentSourceRect)
                     result.success(entered)
                 }
                 "setAutoEnterPip" -> {
@@ -224,10 +228,12 @@ class MainActivity : FlutterFragmentActivity() {
                     val num = call.argument<Int>("numerator") ?: 16
                     val den = call.argument<Int>("denominator") ?: 9
                     val isPlaying = call.argument<Boolean>("isPlaying") ?: true
+                    val rect = parseSourceRect(call.argument<Map<String, Any>>("sourceRect"))
                     autoEnterPip = enabled
                     currentNumerator = num
                     currentDenominator = den
                     currentIsPlaying = isPlaying
+                    if (rect != null) currentSourceRect = rect
                     updatePipParamsAndActions(isPlaying)
                     result.success(true)
                 }
@@ -369,6 +375,16 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun parseSourceRect(map: Map<String, Any>?): Rect? {
+        if (map == null) return null
+        val left = (map["left"] as? Number)?.toInt() ?: return null
+        val top = (map["top"] as? Number)?.toInt() ?: return null
+        val right = (map["right"] as? Number)?.toInt() ?: return null
+        val bottom = (map["bottom"] as? Number)?.toInt() ?: return null
+        if (right <= left || bottom <= top) return null
+        return Rect(left, top, right, bottom)
+    }
+
     private fun getPipActions(isPlaying: Boolean): List<RemoteAction> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
 
@@ -387,24 +403,38 @@ class MainActivity : FlutterFragmentActivity() {
                 )
                 actions.add(playPauseAction)
             }
-
-            if (nextPendingIntent != null) {
-                val nextIcon = Icon.createWithResource(this, android.R.drawable.ic_media_next)
-                val nextAction = RemoteAction(
-                    nextIcon,
-                    "Next Channel",
-                    "Next Channel",
-                    nextPendingIntent!!
-                )
-                actions.add(nextAction)
-            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
         return actions
     }
 
-    private fun enterPipMode(numerator: Int, denominator: Int, isPlaying: Boolean = currentIsPlaying): Boolean {
+    private fun buildPipParams(
+        numerator: Int,
+        denominator: Int,
+        isPlaying: Boolean,
+        sourceRect: Rect?
+    ): PictureInPictureParams {
+        val rational = getSafeRational(numerator, denominator)
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(rational)
+            .setActions(getPipActions(isPlaying))
+        if (sourceRect != null && !sourceRect.isEmpty) {
+            builder.setSourceRectHint(sourceRect)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnterPip)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun enterPipMode(
+        numerator: Int,
+        denominator: Int,
+        isPlaying: Boolean = currentIsPlaying,
+        sourceRect: Rect? = currentSourceRect
+    ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         ) {
@@ -412,14 +442,9 @@ class MainActivity : FlutterFragmentActivity() {
                 if (isInPictureInPictureMode) {
                     return true
                 }
-                val rational = getSafeRational(numerator, denominator)
-                val builder = PictureInPictureParams.Builder()
-                    .setAspectRatio(rational)
-                    .setActions(getPipActions(isPlaying))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    builder.setAutoEnterEnabled(autoEnterPip)
-                }
-                enterPictureInPictureMode(builder.build())
+                enterPictureInPictureMode(
+                    buildPipParams(numerator, denominator, isPlaying, sourceRect)
+                )
             } catch (e: Exception) {
                 e.printStackTrace()
                 false
@@ -433,14 +458,14 @@ class MainActivity : FlutterFragmentActivity() {
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         ) {
             try {
-                val rational = getSafeRational(currentNumerator, currentDenominator)
-                val builder = PictureInPictureParams.Builder()
-                    .setAspectRatio(rational)
-                    .setActions(getPipActions(isPlaying))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    builder.setAutoEnterEnabled(autoEnterPip)
-                }
-                setPictureInPictureParams(builder.build())
+                setPictureInPictureParams(
+                    buildPipParams(
+                        currentNumerator,
+                        currentDenominator,
+                        isPlaying,
+                        currentSourceRect
+                    )
+                )
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -467,14 +492,22 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // Called when user leaves the activity (presses Home, opens another app, recents, etc.)
-        // This guarantees PiP triggers across ALL Android versions (8.0 through 15+)
-        if (autoEnterPip && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        // On Android 12+ (API 31+), setAutoEnterEnabled(true) + setSourceRectHint()
+        // drives the smooth YouTube-style swipe-to-PiP transition automatically.
+        // Calling enterPictureInPictureMode here as well causes a jarring double transition.
+        if (autoEnterPip &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         ) {
-            val inPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) isInPictureInPictureMode else false
+            val inPip = isInPictureInPictureMode
             if (!inPip) {
-                enterPipMode(currentNumerator, currentDenominator, currentIsPlaying)
+                enterPipMode(
+                    currentNumerator,
+                    currentDenominator,
+                    currentIsPlaying,
+                    currentSourceRect
+                )
             }
         }
     }

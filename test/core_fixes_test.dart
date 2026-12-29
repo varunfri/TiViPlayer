@@ -6,6 +6,7 @@ import 'package:tv_player_app/models/channel.dart';
 import 'package:tv_player_app/models/epg_program.dart';
 import 'package:tv_player_app/models/playlist.dart';
 import 'package:tv_player_app/providers/tv_state_provider.dart';
+import 'package:tv_player_app/services/app_update_service.dart';
 import 'package:tv_player_app/services/audio_capability_service.dart';
 import 'package:tv_player_app/services/database_service.dart';
 import 'package:tv_player_app/services/http_overrides.dart';
@@ -290,6 +291,84 @@ void main() {
     });
 
     test(
+      'AppUpdateService compares CI-encoded Android versionCode against GitHub tag suffixes',
+      () {
+        // CI-encoded v1.1.12+2 (1011202) -> v1.1.12+3
+        expect(
+          AppUpdateService.isVersionNewer(
+            'v1.1.12+3',
+            '1.1.12+1011202',
+            includeBuildNumber: true,
+          ),
+          isTrue,
+        );
+        expect(
+          AppUpdateService.isVersionNewer(
+            'v1.1.12+3',
+            '1.1.12+1011202',
+            includeBuildNumber: false,
+          ),
+          isFalse,
+        );
+        // Same build number
+        expect(
+          AppUpdateService.isVersionNewer(
+            'v1.1.12+3',
+            '1.1.12+1011203',
+            includeBuildNumber: true,
+          ),
+          isFalse,
+        );
+        // Downgrade rejected
+        expect(
+          AppUpdateService.isVersionNewer(
+            'v1.1.12+2',
+            '1.1.12+1011203',
+            includeBuildNumber: true,
+          ),
+          isFalse,
+        );
+        // Legacy CI build without +suffix (10112) -> v1.1.12+3
+        expect(
+          AppUpdateService.isVersionNewer(
+            'v1.1.12+3',
+            '1.1.12+10112',
+            includeBuildNumber: true,
+          ),
+          isTrue,
+        );
+        // No build suffix -> +1
+        expect(
+          AppUpdateService.isVersionNewer(
+            'v1.1.12+1',
+            '1.1.12',
+            includeBuildNumber: true,
+          ),
+          isTrue,
+        );
+        // Semantic version bump works regardless of beta flag
+        expect(
+          AppUpdateService.isVersionNewer(
+            'v1.1.12',
+            '1.1.11+1011101',
+            includeBuildNumber: false,
+          ),
+          isTrue,
+        );
+        // AppUpdateInfo.hasUpdateFor respects beta toggle
+        const info = AppUpdateInfo(
+          currentVersion: '1.1.12+1011202',
+          latestVersion: '1.1.12+3',
+          tagName: 'v1.1.12+3',
+          releaseNotes: '',
+          htmlUrl: 'https://example.com',
+        );
+        expect(info.hasUpdate, isFalse);
+        expect(info.hasUpdateFor(includeBeta: true), isTrue);
+      },
+    );
+
+    test(
       'MediaTitleFormatter cleans special chars and extracts VOD badges',
       () {
         final parsed = MediaTitleFormatter.parse(
@@ -515,6 +594,60 @@ void main() {
         expect(p2Prog!.title, 'Show Two');
 
         await db.deletePlaylist(pid2);
+      },
+    );
+
+    test(
+      'media_history persists play counts, VOD resume positions, and clears cleanly',
+      () async {
+        final db = DatabaseService.instance;
+        const vodUrl = 'http://localhost:8080/movie/demo.mp4';
+        const liveUrl = 'http://localhost:8080/live/news.m3u8';
+
+        await db.clearMediaHistory();
+        await db.saveSetting('last_channel_name', 'Old Channel');
+        await db.saveSetting('volume', '0.75');
+
+        await db.upsertMediaHistory(
+          streamUrl: vodUrl,
+          channelId: 42,
+          playlistId: 1,
+          groupId: 2,
+          channelName: 'Demo Movie',
+          groupName: 'Movies',
+          isVod: true,
+        );
+        await db.savePlaybackPosition(vodUrl, 125000, 3600000);
+        await db.updateMediaHistoryPosition(vodUrl, 125000, 3600000);
+        await db.upsertMediaHistory(
+          streamUrl: vodUrl,
+          channelName: 'Demo Movie',
+          isVod: true,
+        );
+        await db.upsertMediaHistory(
+          streamUrl: liveUrl,
+          channelName: 'News Live',
+          isVod: false,
+        );
+
+        final history = await db.getMediaHistory();
+        expect(history.length, 2);
+
+        final vodEntry = await db.getMediaHistoryEntry(vodUrl);
+        expect(vodEntry, isNotNull);
+        expect(vodEntry!.playCount, 2);
+        expect(vodEntry.positionMs, 125000);
+        expect(vodEntry.resumePosition, const Duration(milliseconds: 125000));
+        expect(vodEntry.progress, closeTo(125000 / 3600000, 0.0001));
+        expect(vodEntry.formattedPosition, '2:05');
+
+        // Clear removes history, playback_positions, and last_channel_* keys,
+        // while keeping unrelated preferences like volume intact.
+        await db.clearMediaHistory();
+        expect(await db.getMediaHistory(), isEmpty);
+        expect(await db.getPlaybackPosition(vodUrl), isNull);
+        expect(await db.getSetting('last_channel_name'), isNull);
+        expect(await db.getSetting('volume'), '0.75');
       },
     );
 

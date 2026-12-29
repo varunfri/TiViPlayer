@@ -261,22 +261,6 @@ class _DesktopPipViewState extends State<DesktopPipView> {
                                 padding: EdgeInsets.zero,
                                 onPressed: () => tvState.togglePlayPause(),
                               ),
-                              const SizedBox(width: 8),
-                              // Next Channel
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.skip_next_rounded,
-                                  size: 20,
-                                  color: Colors.white,
-                                ),
-                                tooltip: 'Next Channel',
-                                constraints: const BoxConstraints(
-                                  minWidth: 32,
-                                  minHeight: 32,
-                                ),
-                                padding: EdgeInsets.zero,
-                                onPressed: () => tvState.playNextChannel(),
-                              ),
                               const Spacer(),
                               // Mute / Unmute
                               IconButton(

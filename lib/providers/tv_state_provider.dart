@@ -6,6 +6,7 @@ import '../models/playlist.dart';
 import '../models/channel_group.dart';
 import '../models/channel.dart';
 import '../models/epg_program.dart';
+import '../models/media_history_entry.dart';
 import '../models/recording_item.dart';
 import '../services/database_service.dart';
 import '../services/playlist_parser.dart';
@@ -115,6 +116,10 @@ class TvStateProvider extends ChangeNotifier {
   ChannelSortMode _channelSortMode = ChannelSortMode.defaultOrder;
   DateTime? _customSortDate;
   bool _isChannelGridView = false;
+  bool _storeMediaHistory = true;
+  List<MediaHistoryEntry> _mediaHistory = [];
+  Rect? _pipSourceRect;
+  double _pipDevicePixelRatio = 1.0;
   DateTime? _lastSavedPositionAt;
   Map<String, String> _persistedSettings = {};
 
@@ -279,6 +284,13 @@ class TvStateProvider extends ChangeNotifier {
   ChannelSortMode get channelSortMode => _channelSortMode;
   DateTime? get customSortDate => _customSortDate;
   bool get isChannelGridView => _isChannelGridView;
+  bool get storeMediaHistory => _storeMediaHistory;
+  List<MediaHistoryEntry> get mediaHistory =>
+      _storeMediaHistory ? List.unmodifiable(_mediaHistory) : const [];
+  MediaHistoryEntry? get lastPlayedMedia =>
+      _storeMediaHistory && _mediaHistory.isNotEmpty
+      ? _mediaHistory.first
+      : null;
 
   bool isPlaylistLocked(int? playlistId) =>
       playlistId != null && _lockedPlaylistIds.contains(playlistId);
@@ -389,6 +401,8 @@ class TvStateProvider extends ChangeNotifier {
         numerator: ratio.$1,
         denominator: ratio.$2,
         isPlaying: _isPlaying,
+        sourceRect: _pipSourceRect,
+        devicePixelRatio: _pipDevicePixelRatio,
       );
       if (ok) {
         _isPipMode = false;
@@ -398,6 +412,37 @@ class TvStateProvider extends ChangeNotifier {
       }
     } else {
       togglePipMode();
+    }
+  }
+
+  /// Updates the on-screen video rectangle used by Android PiP `sourceRectHint`
+  /// so entering/exiting PiP smoothly morphs like YouTube.
+  void updatePipSourceRect(Rect? rect, {double devicePixelRatio = 1.0}) {
+    if (rect == null || rect.isEmpty) return;
+    final changed =
+        _pipSourceRect == null ||
+        (_pipSourceRect!.left - rect.left).abs() > 2.0 ||
+        (_pipSourceRect!.top - rect.top).abs() > 2.0 ||
+        (_pipSourceRect!.width - rect.width).abs() > 2.0 ||
+        (_pipSourceRect!.height - rect.height).abs() > 2.0 ||
+        (_pipDevicePixelRatio - devicePixelRatio).abs() > 0.05;
+    if (!changed) return;
+    _pipSourceRect = rect;
+    _pipDevicePixelRatio = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+    if (AppPlatform.isAndroid &&
+        !AppPlatform.isAndroidTV &&
+        _pipEnabled &&
+        _activePlayingChannel != null &&
+        _isPlaying) {
+      final ratio = getAspectRatioForScaleMode();
+      SystemPipService.setAutoEnterPip(
+        true,
+        numerator: ratio.$1,
+        denominator: ratio.$2,
+        isPlaying: _isPlaying,
+        sourceRect: _pipSourceRect,
+        devicePixelRatio: _pipDevicePixelRatio,
+      );
     }
   }
 
@@ -412,6 +457,8 @@ class TvStateProvider extends ChangeNotifier {
         numerator: ratio.$1,
         denominator: ratio.$2,
         isPlaying: _isPlaying,
+        sourceRect: _pipSourceRect,
+        devicePixelRatio: _pipDevicePixelRatio,
       );
     } else {
       SystemPipService.setAutoEnterPip(false, isPlaying: _isPlaying);
@@ -519,30 +566,74 @@ class TvStateProvider extends ChangeNotifier {
 
     // Persist VOD playback timestamp periodically so playback can resume later
     final activeCh = _activePlayingChannel;
-    if (activeCh != null &&
+    if (_storeMediaHistory &&
+        activeCh != null &&
         isVodStream &&
         duration > const Duration(seconds: 15)) {
       if (position >= duration - const Duration(seconds: 10)) {
         _db.clearPlaybackPosition(activeCh.streamUrl).ignore();
+        _db
+            .updateMediaHistoryPosition(
+              activeCh.streamUrl,
+              0,
+              duration.inMilliseconds,
+            )
+            .ignore();
       } else if (position > const Duration(seconds: 3)) {
         final now = DateTime.now();
         if (_lastSavedPositionAt == null ||
             now.difference(_lastSavedPositionAt!) >=
                 const Duration(seconds: 3)) {
           _lastSavedPositionAt = now;
-          _db
-              .savePlaybackPosition(
-                activeCh.streamUrl,
-                position.inMilliseconds,
-                duration.inMilliseconds,
-              )
-              .ignore();
+          _persistPosition(activeCh, position, duration);
         }
       }
     }
   }
 
+  void _persistPosition(Channel channel, Duration position, Duration duration) {
+    if (!_storeMediaHistory) return;
+    _db
+        .savePlaybackPosition(
+          channel.streamUrl,
+          position.inMilliseconds,
+          duration.inMilliseconds,
+        )
+        .ignore();
+    _db
+        .updateMediaHistoryPosition(
+          channel.streamUrl,
+          position.inMilliseconds,
+          duration.inMilliseconds,
+        )
+        .ignore();
+  }
+
+  /// Flushes the current VOD timestamp immediately (e.g., on pause, background, or channel switch).
+  void flushPlaybackPosition() {
+    if (!_storeMediaHistory) return;
+    final activeCh = _activePlayingChannel;
+    if (activeCh == null || !isVodStream) return;
+    if (_playbackDuration <= const Duration(seconds: 15)) return;
+    if (_playbackPosition >= _playbackDuration - const Duration(seconds: 10)) {
+      _db.clearPlaybackPosition(activeCh.streamUrl).ignore();
+      _db
+          .updateMediaHistoryPosition(
+            activeCh.streamUrl,
+            0,
+            _playbackDuration.inMilliseconds,
+          )
+          .ignore();
+      return;
+    }
+    if (_playbackPosition > const Duration(seconds: 3)) {
+      _lastSavedPositionAt = DateTime.now();
+      _persistPosition(activeCh, _playbackPosition, _playbackDuration);
+    }
+  }
+
   Future<Duration?> getSavedPlaybackPosition(String streamUrl) async {
+    if (!_storeMediaHistory) return null;
     try {
       return await _db.getPlaybackPosition(streamUrl);
     } catch (_) {
@@ -605,7 +696,7 @@ class TvStateProvider extends ChangeNotifier {
 
   void _saveCurrentPlaybackState() {
     final updates = <String, String>{};
-    if (_activePlayingChannel != null) {
+    if (_storeMediaHistory && _activePlayingChannel != null) {
       final ch = _activePlayingChannel!;
       if (ch.id != null) {
         updates['last_channel_id'] = ch.id.toString();
@@ -906,10 +997,88 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   void setBetaUpdatesEnabled(bool enabled) {
+    if (_betaUpdatesEnabled == enabled) return;
     _betaUpdatesEnabled = enabled;
+    if (_availableUpdate != null &&
+        !_availableUpdate!.hasUpdateFor(includeBeta: enabled)) {
+      _availableUpdate = null;
+    }
     _persistedSettings['beta_updates_enabled'] = enabled ? '1' : '0';
     _db.saveSetting('beta_updates_enabled', enabled ? '1' : '0').ignore();
     notifyListeners();
+  }
+
+  void setStoreMediaHistory(bool enabled) {
+    if (_storeMediaHistory == enabled) return;
+    _storeMediaHistory = enabled;
+    _persistedSettings['store_media_history'] = enabled ? '1' : '0';
+    _db.saveSetting('store_media_history', enabled ? '1' : '0').ignore();
+    if (enabled) {
+      refreshMediaHistory().ignore();
+      if (_activePlayingChannel != null) {
+        _recordMediaHistory(_activePlayingChannel!, incrementPlayCount: false);
+        flushPlaybackPosition();
+        _saveCurrentPlaybackState();
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> refreshMediaHistory({int limit = 50}) async {
+    try {
+      _mediaHistory = await _db.getMediaHistory(limit: limit);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> removeMediaHistoryEntry(String streamUrl) async {
+    try {
+      await _db.deleteMediaHistoryEntry(streamUrl);
+      _mediaHistory = _mediaHistory
+          .where((e) => e.streamUrl != streamUrl)
+          .toList();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> clearMediaHistory() async {
+    try {
+      await _db.clearMediaHistory();
+      _mediaHistory = [];
+      _persistedSettings.removeWhere(
+        (key, _) =>
+            key.startsWith('last_channel_') ||
+            key.contains('_last_channel_') ||
+            key.startsWith('last_group_') ||
+            key.contains('_last_group_') ||
+            key.startsWith('last_playlist_'),
+      );
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void _recordMediaHistory(Channel channel, {bool incrementPlayCount = true}) {
+    if (!_storeMediaHistory) return;
+    final isVod = PlaybackClassifier.isVodStream(
+      channel: channel,
+      playlist: _selectedPlaylist,
+      manifestIsVod: _manifestIsVod,
+      playbackDuration: _playbackDuration,
+    );
+    _db
+        .upsertMediaHistory(
+          streamUrl: channel.streamUrl,
+          channelId: channel.id,
+          playlistId: channel.playlistId,
+          groupId: _selectedGroup?.id ?? channel.groupId,
+          channelName: channel.name,
+          channelLogo: channel.logoUrl,
+          groupName: _selectedGroup?.name,
+          isVod: isVod,
+          incrementPlayCount: incrementPlayCount,
+        )
+        .then((_) => refreshMediaHistory())
+        .ignore();
   }
 
   Future<AppUpdateInfo?> checkForAppUpdates({bool silent = false}) async {
@@ -1123,6 +1292,12 @@ class TvStateProvider extends ChangeNotifier {
       }
       if (_persistedSettings.containsKey('beta_updates_enabled')) {
         _betaUpdatesEnabled = _persistedSettings['beta_updates_enabled'] == '1';
+      }
+      if (_persistedSettings.containsKey('store_media_history')) {
+        _storeMediaHistory = _persistedSettings['store_media_history'] != '0';
+      }
+      if (_storeMediaHistory) {
+        refreshMediaHistory().ignore();
       }
       if (_persistedSettings.containsKey('channel_sort_mode')) {
         _channelSortMode = ChannelSortMode.values.firstWhere(
@@ -1988,7 +2163,9 @@ class TvStateProvider extends ChangeNotifier {
   void selectChannel(Channel channel) {
     _selectedChannel = channel;
     _loadEpgForSelectedChannel();
-    if (_selectedPlaylist?.id != null && channel.id != null) {
+    if (_storeMediaHistory &&
+        _selectedPlaylist?.id != null &&
+        channel.id != null) {
       final pid = _selectedPlaylist!.id!;
       final updates = <String, String>{
         'playlist_${pid}_last_channel_id': channel.id.toString(),
@@ -2008,6 +2185,7 @@ class TvStateProvider extends ChangeNotifier {
 
   void playChannel(Channel channel, {bool saveState = true}) {
     if (isPlaylistCurrentlyLocked(channel.playlistId)) return;
+    flushPlaybackPosition();
     registerTrustedIptvUrl(channel.streamUrl);
     registerTrustedIptvUrl(channel.drmLicenseUrl);
     registerTrustedIptvUrl(channel.logoUrl);
@@ -2022,6 +2200,7 @@ class TvStateProvider extends ChangeNotifier {
     _updateNativePipAutoEnter();
     if (saveState) {
       _saveCurrentPlaybackState();
+      _recordMediaHistory(channel, incrementPlayCount: true);
     }
     notifyListeners();
   }
@@ -2142,6 +2321,9 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   void togglePlayPause() {
+    if (_isPlaying) {
+      flushPlaybackPosition();
+    }
     _isPlaying = !_isPlaying;
     _updateNativePipAutoEnter();
     notifyListeners();

@@ -23,6 +23,7 @@ import 'recordings_screen.dart';
 import 'settings_screen.dart';
 import 'stream_settings_dialog.dart';
 import '../widgets/desktop_pip_view.dart';
+import '../widgets/smooth_pip_overlay.dart';
 import '../widgets/vlc_mobile_player_overlay.dart';
 import '../widgets/cached_logo_image.dart';
 import '../widgets/marquee_text.dart';
@@ -39,8 +40,7 @@ class TvHomeScreen extends StatefulWidget {
 
 class _TvHomeScreenState extends State<TvHomeScreen> {
   final TextEditingController _searchController = TextEditingController();
-  Offset? _floatingPipOffset;
-  bool _isDraggingPip = false;
+  AppLifecycleListener? _lifecycleListener;
   final FocusNode _keyboardFocusNode = FocusNode();
   final FocusNode _searchFocusNode = FocusNode();
   final FocusNode _primaryPlayPauseFocusNode = FocusNode();
@@ -86,16 +86,32 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       await tvState.initialize();
       if (mounted && tvState.autoCheckUpdates && !AppPlatform.isWeb) {
         final update = await tvState.checkForAppUpdates(silent: true);
-        if (mounted && update != null && update.hasUpdate) {
+        if (mounted &&
+            update != null &&
+            update.hasUpdateFor(includeBeta: tvState.betaUpdatesEnabled)) {
           AppUpdateService.showUpdateDialog(context, update);
         }
       }
     });
     SystemPipService.addPipListener(_onPipChanged);
+    _lifecycleListener = AppLifecycleListener(
+      onPause: _flushPlaybackPosition,
+      onInactive: _flushPlaybackPosition,
+      onHide: _flushPlaybackPosition,
+      onDetach: _flushPlaybackPosition,
+    );
+  }
+
+  void _flushPlaybackPosition() {
+    if (!mounted) return;
+    try {
+      context.read<TvStateProvider>().flushPlaybackPosition();
+    } catch (_) {}
   }
 
   void _onPipChanged(bool inPip) {
     if (inPip && mounted) {
+      _flushPlaybackPosition();
       if (AppPlatform.isHandheldMobile) {
         SystemChrome.setPreferredOrientations([
           DeviceOrientation.portraitUp,
@@ -179,6 +195,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     }
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
     SystemPipService.removePipListener(_onPipChanged);
+    _lifecycleListener?.dispose();
     _searchController.dispose();
     _keyboardFocusNode.dispose();
     _searchFocusNode.dispose();
@@ -2204,7 +2221,6 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     if (!tvState.isEpgOverlayVisible) {
       _exitFullscreenPortrait(tvState);
     }
-    _floatingPipOffset = null;
     tvState.enterInAppPip();
   }
 
@@ -2216,211 +2232,17 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     Size size, {
     double? bottomOffset,
   }) {
-    final channel = tvState.activePlayingChannel;
-    final padding = MediaQuery.paddingOf(context);
-    final pipWidth = isMobile ? (size.width * 0.56).clamp(192.0, 250.0) : 360.0;
-    final pipHeight = pipWidth * 9 / 16;
-    final margin = isMobile ? 12.0 : 24.0;
-    final minLeft = padding.left + margin;
-    final maxLeft = (size.width - pipWidth - padding.right - margin).clamp(
-      minLeft,
-      double.infinity,
-    );
-    final minTop = padding.top + margin;
-    final bottomClearance = bottomOffset ?? (isMobile ? 16.0 : 24.0);
-    final maxTop = (size.height - pipHeight - padding.bottom - bottomClearance)
-        .clamp(minTop, double.infinity);
-
-    final pos = _floatingPipOffset != null
-        ? Offset(
-            _floatingPipOffset!.dx.clamp(minLeft, maxLeft),
-            _floatingPipOffset!.dy.clamp(minTop, maxTop),
-          )
-        : Offset(maxLeft, maxTop);
-
-    return AnimatedPositioned(
-      duration: _isDraggingPip
-          ? Duration.zero
-          : const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      left: pos.dx,
-      top: pos.dy,
-      width: pipWidth,
-      height: pipHeight,
-      child: GestureDetector(
-        onPanStart: (_) {
-          setState(() {
-            _isDraggingPip = true;
-            _floatingPipOffset ??= pos;
-          });
-        },
-        onPanUpdate: (details) {
-          setState(() {
-            final current = _floatingPipOffset ?? pos;
-            _floatingPipOffset = Offset(
-              (current.dx + details.delta.dx).clamp(minLeft, maxLeft),
-              (current.dy + details.delta.dy).clamp(minTop, maxTop),
-            );
-          });
-        },
-        onPanEnd: (_) {
-          setState(() {
-            _isDraggingPip = false;
-            final current = _floatingPipOffset ?? pos;
-            final snapLeft = (current.dx + pipWidth / 2) < (size.width / 2)
-                ? minLeft
-                : maxLeft;
-            _floatingPipOffset = Offset(
-              snapLeft,
-              current.dy.clamp(minTop, maxTop),
-            );
-          });
-        },
-        onDoubleTap: () {
-          tvState.setPipMode(false);
-          _enterFullscreenLandscape(tvState);
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.black,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: TvTheme.primaryAccent.withValues(alpha: 0.8),
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.85),
-                blurRadius: 28,
-                spreadRadius: 2,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            children: [
-              Positioned.fill(child: playerWidget),
-
-              // Overlay Top Bar with Channel name & Quick PiP controls
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.85),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: TvTheme.primary,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          'PiP',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          channel != null
-                              ? '#${channel.channelNumber} ${channel.name}'
-                              : 'Live Playback',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        tooltip: tvState.isPlaying ? 'Pause' : 'Play',
-                        icon: Icon(
-                          tvState.isPlaying
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          color: Colors.white,
-                          size: 17,
-                        ),
-                        onPressed: () => tvState.togglePlayPause(),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        tooltip: tvState.isMuted ? 'Unmute' : 'Mute',
-                        icon: Icon(
-                          tvState.isMuted
-                              ? Icons.volume_off_rounded
-                              : Icons.volume_up_rounded,
-                          color: tvState.isMuted
-                              ? Colors.redAccent
-                              : Colors.white,
-                          size: 16,
-                        ),
-                        onPressed: () => tvState.toggleMute(),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        tooltip: 'Expand Fullscreen',
-                        icon: const Icon(
-                          Icons.fullscreen_rounded,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                        onPressed: () {
-                          tvState.setPipMode(false);
-                          _enterFullscreenLandscape(tvState);
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        tooltip: 'Close Mini-Player',
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: Colors.white70,
-                          size: 16,
-                        ),
-                        onPressed: () => tvState.setPipMode(false),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return SmoothPipOverlay(
+      tvState: tvState,
+      playerWidget: playerWidget,
+      isMobile: isMobile,
+      viewportSize: size,
+      bottomOffset: bottomOffset ?? (isMobile ? 16.0 : 24.0),
+      onExpand: () {
+        tvState.setPipMode(false);
+        _enterFullscreenLandscape(tvState);
+      },
+      onClose: () => tvState.setPipMode(false),
     );
   }
 

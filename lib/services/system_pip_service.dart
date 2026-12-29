@@ -121,21 +121,44 @@ class SystemPipService {
     }
   }
 
+  /// Helper to serialize a logical [Rect] in physical pixels for Android `sourceRectHint`.
+  static Map<String, int>? _encodeSourceRect(
+    Rect? sourceRect,
+    double devicePixelRatio,
+  ) {
+    if (sourceRect == null || sourceRect.isEmpty) return null;
+    final scale = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+    final left = (sourceRect.left * scale).round();
+    final top = (sourceRect.top * scale).round();
+    final right = (sourceRect.right * scale).round();
+    final bottom = (sourceRect.bottom * scale).round();
+    if (right <= left || bottom <= top) return null;
+    return {'left': left, 'top': top, 'right': right, 'bottom': bottom};
+  }
+
   /// Immediately enter native Picture-in-Picture mode with the specified aspect ratio
+  /// and optional video bounds ([sourceRect]) for smooth morphing transitions.
   static Future<bool> enterPip({
     int numerator = 16,
     int denominator = 9,
     bool isPlaying = true,
+    Rect? sourceRect,
+    double devicePixelRatio = 1.0,
   }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return false;
     }
     try {
-      final bool? ok = await _channel.invokeMethod<bool>('enterPip', {
+      final args = <String, dynamic>{
         'numerator': numerator,
         'denominator': denominator,
         'isPlaying': isPlaying,
-      });
+      };
+      final encodedRect = _encodeSourceRect(sourceRect, devicePixelRatio);
+      if (encodedRect != null) {
+        args['sourceRect'] = encodedRect;
+      }
+      final bool? ok = await _channel.invokeMethod<bool>('enterPip', args);
       return ok ?? false;
     } catch (e) {
       debugPrint('[SystemPipService] enterPip error: $e');
@@ -149,17 +172,24 @@ class SystemPipService {
     int numerator = 16,
     int denominator = 9,
     bool isPlaying = true,
+    Rect? sourceRect,
+    double devicePixelRatio = 1.0,
   }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
     try {
-      await _channel.invokeMethod('setAutoEnterPip', {
+      final args = <String, dynamic>{
         'enabled': enabled,
         'numerator': numerator,
         'denominator': denominator,
         'isPlaying': isPlaying,
-      });
+      };
+      final encodedRect = _encodeSourceRect(sourceRect, devicePixelRatio);
+      if (encodedRect != null) {
+        args['sourceRect'] = encodedRect;
+      }
+      await _channel.invokeMethod('setAutoEnterPip', args);
     } catch (e) {
       debugPrint('[SystemPipService] setAutoEnterPip error: $e');
     }

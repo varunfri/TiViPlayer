@@ -288,6 +288,41 @@ class SettingsScreen extends StatelessWidget {
               ]),
 
               const SizedBox(height: 20),
+              _buildSectionHeader('MEDIA HISTORY & PRIVACY'),
+              _buildCard([
+                _buildSwitchTile(
+                  icon: Icons.history_rounded,
+                  iconColor: TvTheme.primaryAccent,
+                  title: 'Store Media History & Resume Data',
+                  subtitle:
+                      'Save last played stream, watch history, play counts & VOD timestamps',
+                  value: tvState.storeMediaHistory,
+                  onChanged: tvState.setStoreMediaHistory,
+                ),
+                _divider(),
+                _buildTile(
+                  icon: Icons.video_library_outlined,
+                  iconColor: Colors.white70,
+                  title: 'Recently Played',
+                  subtitle: tvState.lastPlayedMedia != null
+                      ? '${tvState.mediaHistory.length} saved • Last: ${tvState.lastPlayedMedia!.channelName}'
+                      : (tvState.storeMediaHistory
+                            ? 'No playback history yet'
+                            : 'History storage is disabled'),
+                  onTap: () => _showMediaHistoryDialog(context, tvState),
+                ),
+                _divider(),
+                _buildTile(
+                  icon: Icons.delete_sweep_outlined,
+                  iconColor: Colors.redAccent,
+                  title: 'Clear Media History',
+                  subtitle:
+                      'Delete watch history, resume timestamps & last played stream',
+                  onTap: () => _confirmClearMediaHistory(context, tvState),
+                ),
+              ]),
+
+              const SizedBox(height: 20),
               _buildSectionHeader('INTERFACE & DVR'),
               _buildCard([
                 _buildSwitchTile(
@@ -391,7 +426,10 @@ class SettingsScreen extends StatelessWidget {
                       : () async {
                           final info = await tvState.checkForAppUpdates();
                           if (!context.mounted) return;
-                          if (info != null && info.hasUpdate) {
+                          if (info != null &&
+                              info.hasUpdateFor(
+                                includeBeta: tvState.betaUpdatesEnabled,
+                              )) {
                             await AppUpdateService.showUpdateDialog(
                               context,
                               info,
@@ -714,6 +752,193 @@ class SettingsScreen extends StatelessWidget {
       ],
       onSelected: tvState.setAudioOutputMode,
     );
+  }
+
+  Future<void> _showMediaHistoryDialog(
+    BuildContext context,
+    TvStateProvider tvState,
+  ) async {
+    await tvState.refreshMediaHistory();
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Consumer<TvStateProvider>(
+        builder: (context, state, _) {
+          final entries = state.mediaHistory;
+          return AlertDialog(
+            backgroundColor: TvTheme.surfaceElevated,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: TvTheme.borderSubtle),
+            ),
+            title: const Text(
+              'Recently Played',
+              style: TextStyle(color: Colors.white, fontSize: 16),
+            ),
+            content: SizedBox(
+              width: 420,
+              height: 360,
+              child: entries.isEmpty
+                  ? Center(
+                      child: Text(
+                        state.storeMediaHistory
+                            ? 'No streams played yet.'
+                            : 'Media history storage is turned off.',
+                        style: const TextStyle(color: TvTheme.textMuted),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: entries.length,
+                      separatorBuilder: (_, _) =>
+                          const Divider(color: TvTheme.borderSubtle, height: 1),
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        final subtitleParts = <String>[
+                          entry.isVod ? 'VOD' : 'Live',
+                          if (entry.groupName != null &&
+                              entry.groupName!.isNotEmpty)
+                            entry.groupName!,
+                          '${entry.playCount}x',
+                          if (entry.isVod && entry.positionMs > 0)
+                            entry.durationMs > 0
+                                ? '${entry.formattedPosition} / ${entry.formattedDuration}'
+                                : entry.formattedPosition,
+                        ];
+                        return ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
+                          ),
+                          leading: Icon(
+                            entry.isVod
+                                ? Icons.movie_outlined
+                                : Icons.live_tv_rounded,
+                            color: TvTheme.primaryAccent,
+                            size: 20,
+                          ),
+                          title: Text(
+                            entry.channelName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                subtitleParts.join(' • '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: TvTheme.textMuted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              if (entry.progress > 0) ...[
+                                const SizedBox(height: 4),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(2),
+                                  child: LinearProgressIndicator(
+                                    value: entry.progress,
+                                    minHeight: 2.5,
+                                    backgroundColor: Colors.white12,
+                                    color: TvTheme.primary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Remove',
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: Colors.white54,
+                            ),
+                            onPressed: () =>
+                                state.removeMediaHistoryEntry(entry.streamUrl),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              if (entries.isNotEmpty)
+                TextButton(
+                  onPressed: () async {
+                    Navigator.of(ctx).pop();
+                    await _confirmClearMediaHistory(context, state);
+                  },
+                  child: const Text(
+                    'Clear All',
+                    style: TextStyle(color: Colors.redAccent),
+                  ),
+                ),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text(
+                  'Close',
+                  style: TextStyle(color: Colors.white70),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _confirmClearMediaHistory(
+    BuildContext context,
+    TvStateProvider tvState,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: TvTheme.surfaceElevated,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: TvTheme.borderSubtle),
+        ),
+        title: const Text(
+          'Clear Media History?',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: const Text(
+          'This removes all recently played streams, saved VOD resume timestamps, and last played channel data.',
+          style: TextStyle(color: TvTheme.textMuted, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Colors.white70),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await tvState.clearMediaHistory();
+      if (context.mounted) {
+        TvToast.success(context, 'Media history cleared');
+      }
+    }
   }
 
   void _pickScaleMode(BuildContext context, TvStateProvider tvState) {

@@ -51,7 +51,12 @@ class AppUpdateService {
       final ver = info.version.trim();
       final build = info.buildNumber.trim();
       if (ver.isNotEmpty) {
-        return build.isNotEmpty ? '$ver+$build' : ver;
+        if (build.isNotEmpty) {
+          final (parts, rawBuild) = _parseVersionParts('$ver+$build');
+          final normalized = _normalizeBuildNumber(parts, rawBuild);
+          return normalized > 0 ? '$ver+$normalized' : ver;
+        }
+        return ver;
       }
     } catch (_) {}
     return '1.0.8+2';
@@ -66,6 +71,22 @@ class AppUpdateService {
         ? int.tryParse(plusSplit[1].trim())
         : null;
     return (parts, buildNum);
+  }
+
+  /// Decodes CI-encoded build numbers produced by `.github/workflows/release.yml`
+  /// (`BASE_NUM * 100 + suffix`, or legacy `BASE_NUM` with no suffix) back to
+  /// the logical `+suffix` number so Android `versionCode` matches GitHub tags.
+  static int _normalizeBuildNumber(List<int> parts, int? rawBuild) {
+    if (rawBuild == null || rawBuild <= 0) return 0;
+    if (parts.length == 3) {
+      final baseNum = parts[0] * 10000 + parts[1] * 100 + parts[2];
+      if (rawBuild == baseNum) return 0;
+      final encodedBase = baseNum * 100;
+      if (rawBuild >= encodedBase && rawBuild < encodedBase + 100) {
+        return rawBuild - encodedBase;
+      }
+    }
+    return rawBuild;
   }
 
   /// Returns true if [candidate] is strictly newer than [current].
@@ -86,8 +107,9 @@ class AppUpdateService {
       if (av < bv) return false;
     }
 
-    if (includeBuildNumber && aBuild != null && bBuild != null) {
-      return aBuild > bBuild;
+    if (includeBuildNumber) {
+      return _normalizeBuildNumber(a, aBuild) >
+          _normalizeBuildNumber(b, bBuild);
     }
     return false;
   }

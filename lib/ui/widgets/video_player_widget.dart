@@ -2732,6 +2732,23 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _lastMobileEngine ??= currentEngine;
     _lastAudioOutputMode ??= currentAudioMode;
 
+    if (AppPlatform.isAndroid &&
+        !AppPlatform.isAndroidTV &&
+        widget.channel != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final tvState = context.read<TvStateProvider>();
+        if (tvState.isSystemPip) return;
+        final renderObj = context.findRenderObject();
+        if (renderObj is RenderBox && renderObj.hasSize && renderObj.attached) {
+          final origin = renderObj.localToGlobal(Offset.zero);
+          final rect = origin & renderObj.size;
+          final dpr = MediaQuery.devicePixelRatioOf(context);
+          tvState.updatePipSourceRect(rect, devicePixelRatio: dpr);
+        }
+      });
+    }
+
     if (widget.channel == null) {
       return Container(
         color: TvTheme.background,

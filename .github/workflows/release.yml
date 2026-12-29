@@ -121,7 +121,7 @@ jobs:
             if [[ "$RAW_VER" == *"+"* && "$BUILD_SUFFIX" =~ ^[0-9]+$ ]]; then
               BUILD_NUM=$(( BASE_NUM * 100 + BUILD_SUFFIX ))
             else
-              BUILD_NUM=$BASE_NUM
+              BUILD_NUM=$(( BASE_NUM * 100 ))
             fi
             BUILD_FLAG="--build-name=$BUILD_NAME --build-number=$BUILD_NUM"
           fi
@@ -154,7 +154,7 @@ jobs:
             if [[ "$RAW_VER" == *"+"* && "$BUILD_SUFFIX" =~ ^[0-9]+$ ]]; then
               BUILD_NUM=$(( BASE_NUM * 100 + BUILD_SUFFIX ))
             else
-              BUILD_NUM=$BASE_NUM
+              BUILD_NUM=$(( BASE_NUM * 100 ))
             fi
             BUILD_FLAG="--build-name=$BUILD_NAME --build-number=$BUILD_NUM"
           fi
