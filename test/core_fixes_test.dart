@@ -6,6 +6,7 @@ import 'package:tv_player_app/models/channel.dart';
 import 'package:tv_player_app/models/epg_program.dart';
 import 'package:tv_player_app/models/playlist.dart';
 import 'package:tv_player_app/providers/tv_state_provider.dart';
+import 'package:tv_player_app/services/audio_capability_service.dart';
 import 'package:tv_player_app/services/database_service.dart';
 import 'package:tv_player_app/services/http_overrides.dart';
 import 'package:tv_player_app/services/playback_classifier.dart';
@@ -156,6 +157,139 @@ void main() {
     );
 
     test(
+      'parses AndroidAudioCapabilities and maps Dolby Atmos to mpv audio-spdif',
+      () {
+        final atmosCaps = AndroidAudioCapabilities.fromMap({
+          'encodings': ['ac3', 'eac3-joc', 'dts'],
+          'maxChannelCount': 8,
+          'hasDolbyAtmosDecoder': true,
+          'hasEac3Decoder': true,
+          'hasAc3Decoder': true,
+          'hasDtsDecoder': false,
+          'spatializerAvailable': true,
+          'spatializerEnabled': true,
+        });
+
+        expect(atmosCaps.supportsDolbyAtmos, isTrue);
+        expect(atmosCaps.supportsPassthrough, isTrue);
+        expect(atmosCaps.supportsMultichannel, isTrue);
+        expect(atmosCaps.mpvSpdifValue, 'ac3,eac3,dts');
+        expect(atmosCaps.summaryLabel, contains('Dolby Atmos'));
+
+        final stereoCaps = AndroidAudioCapabilities.fromMap({
+          'encodings': <String>[],
+          'maxChannelCount': 2,
+          'spatializerAvailable': true,
+          'spatializerEnabled': false,
+        });
+        expect(stereoCaps.supportsDolbyAtmos, isFalse);
+        expect(stereoCaps.supportsPassthrough, isFalse);
+        expect(stereoCaps.supportsMultichannel, isFalse);
+        expect(stereoCaps.mpvSpdifValue, isEmpty);
+        expect(stereoCaps.summaryLabel, 'Stereo PCM output');
+      },
+    );
+
+    test('resolves mpv audio-spdif and audio-channels from output mode', () {
+      const atmosCaps = AndroidAudioCapabilities(
+        encodings: {'ac3', 'eac3', 'eac3-joc'},
+        maxChannelCount: 6,
+        hasDolbyAtmosDecoder: true,
+      );
+      const stereoCaps = AndroidAudioCapabilities.unsupported;
+
+      // Auto enables only advertised codecs normally, and disables spdif on fallback.
+      expect(
+        PlayerEngineRouter.resolveMpvAudioSpdif(
+          isAndroid: true,
+          outputMode: AudioOutputMode.auto,
+          capabilities: atmosCaps,
+          isSoftwareFallback: false,
+        ),
+        'ac3,eac3',
+      );
+      expect(
+        PlayerEngineRouter.resolveMpvAudioSpdif(
+          isAndroid: true,
+          outputMode: AudioOutputMode.auto,
+          capabilities: atmosCaps,
+          isSoftwareFallback: true,
+        ),
+        '',
+      );
+      expect(
+        PlayerEngineRouter.resolveMpvAudioSpdif(
+          isAndroid: true,
+          outputMode: AudioOutputMode.auto,
+          capabilities: stereoCaps,
+          isSoftwareFallback: false,
+        ),
+        '',
+      );
+      expect(
+        PlayerEngineRouter.resolveMpvAudioSpdif(
+          isAndroid: false,
+          outputMode: AudioOutputMode.passthrough,
+          capabilities: atmosCaps,
+          isSoftwareFallback: false,
+        ),
+        '',
+      );
+      expect(
+        PlayerEngineRouter.resolveMpvAudioSpdif(
+          isAndroid: true,
+          outputMode: AudioOutputMode.passthrough,
+          capabilities: stereoCaps,
+          isSoftwareFallback: false,
+        ),
+        PlayerEngineRouter.fullSpdifCodecs,
+      );
+      expect(
+        PlayerEngineRouter.resolveMpvAudioSpdif(
+          isAndroid: true,
+          outputMode: AudioOutputMode.stereo,
+          capabilities: atmosCaps,
+          isSoftwareFallback: false,
+        ),
+        '',
+      );
+
+      // Channels: preserve auto-safe on multichannel-capable devices even in fallback.
+      expect(
+        PlayerEngineRouter.resolveMpvAudioChannels(
+          outputMode: AudioOutputMode.auto,
+          capabilities: atmosCaps,
+          isSoftwareFallback: true,
+        ),
+        'auto-safe',
+      );
+      expect(
+        PlayerEngineRouter.resolveMpvAudioChannels(
+          outputMode: AudioOutputMode.auto,
+          capabilities: stereoCaps,
+          isSoftwareFallback: true,
+        ),
+        'stereo',
+      );
+      expect(
+        PlayerEngineRouter.resolveMpvAudioChannels(
+          outputMode: AudioOutputMode.passthrough,
+          capabilities: stereoCaps,
+          isSoftwareFallback: true,
+        ),
+        'auto-safe',
+      );
+      expect(
+        PlayerEngineRouter.resolveMpvAudioChannels(
+          outputMode: AudioOutputMode.stereo,
+          capabilities: atmosCaps,
+          isSoftwareFallback: false,
+        ),
+        'stereo',
+      );
+    });
+
+    test(
       'MediaTitleFormatter cleans special chars and extracts VOD badges',
       () {
         final parsed = MediaTitleFormatter.parse(
@@ -175,22 +309,25 @@ void main() {
       },
     );
 
-    test('MediaTitleFormatter cleans special chars and extracts VOD badges', () {
-      final parsed = MediaTitleFormatter.parse(
-        'Baby.Driver.2017.1080p.AMZN.WEB-DL.AV1.English.DDP.5.1.512K-.mkv',
-      );
-      expect(parsed.displayTitle, 'Baby Driver');
-      expect(parsed.year, '2017');
-      expect(parsed.quality, '1080P');
-      expect(parsed.codec, 'AV1');
-      expect(parsed.audio, 'DDP 5.1');
+    test(
+      'MediaTitleFormatter cleans special chars and extracts VOD badges',
+      () {
+        final parsed = MediaTitleFormatter.parse(
+          'Baby.Driver.2017.1080p.AMZN.WEB-DL.AV1.English.DDP.5.1.512K-.mkv',
+        );
+        expect(parsed.displayTitle, 'Baby Driver');
+        expect(parsed.year, '2017');
+        expect(parsed.quality, '1080P');
+        expect(parsed.codec, 'AV1');
+        expect(parsed.audio, 'DDP 5.1');
 
-      expect(
-        MediaTitleFormatter.cleanTitle('Hi_Nanna_2023_Telugu_HQ_HDRip'),
-        'Hi Nanna 2023 Telugu HQ HDRip',
-      );
-      expect(MediaTitleFormatter.cleanTitle('BBC-Brit'), 'BBC-Brit');
-    });
+        expect(
+          MediaTitleFormatter.cleanTitle('Hi_Nanna_2023_Telugu_HQ_HDRip'),
+          'Hi Nanna 2023 Telugu HQ HDRip',
+        );
+        expect(MediaTitleFormatter.cleanTitle('BBC-Brit'), 'BBC-Brit');
+      },
+    );
   });
 
   group('PlaybackClassifier', () {

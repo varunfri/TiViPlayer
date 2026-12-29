@@ -13,8 +13,12 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.MediaCodecList
+import android.media.Spatializer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -245,6 +249,9 @@ class MainActivity : FlutterFragmentActivity() {
                 "abandonAudioFocus" -> {
                     abandonMediaAudioFocus()
                     result.success(true)
+                }
+                "getAudioCapabilities" -> {
+                    result.success(getAudioCapabilities())
                 }
                 else -> result.notImplemented()
             }
@@ -535,6 +542,106 @@ class MainActivity : FlutterFragmentActivity() {
                 manager.abandonAudioFocus(audioFocusChangeListener)
             }
         } catch (_: Exception) {}
+    }
+
+    private fun mapAudioEncoding(encoding: Int): String? {
+        return when {
+            encoding == AudioFormat.ENCODING_AC3 -> "ac3"
+            encoding == AudioFormat.ENCODING_E_AC3 -> "eac3"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                encoding == AudioFormat.ENCODING_E_AC3_JOC -> "eac3-joc"
+            encoding == AudioFormat.ENCODING_DTS -> "dts"
+            encoding == AudioFormat.ENCODING_DTS_HD -> "dts-hd"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                encoding == AudioFormat.ENCODING_DOLBY_TRUEHD -> "truehd"
+            else -> null
+        }
+    }
+
+    private fun getAudioCapabilities(): Map<String, Any> {
+        val encodings = mutableSetOf<String>()
+        var maxChannelCount = 2
+        var hasDolbyAtmosDecoder = false
+        var hasEac3Decoder = false
+        var hasAc3Decoder = false
+        var hasDtsDecoder = false
+        var spatializerAvailable = false
+        var spatializerEnabled = false
+
+        val manager = audioManager
+            ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager).also {
+                audioManager = it
+            }
+
+        try {
+            if (manager != null) {
+                val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                for (device in outputs) {
+                    if (device.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) continue
+                    for (encoding in device.encodings) {
+                        mapAudioEncoding(encoding)?.let { encodings.add(it) }
+                    }
+                    for (channels in device.channelCounts) {
+                        if (channels > maxChannelCount) {
+                            maxChannelCount = channels
+                        }
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val attrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build()
+                    val profiles = manager.getDirectProfilesForAttributes(attrs)
+                    for (profile in profiles) {
+                        mapAudioEncoding(profile.format)?.let { encodings.add(it) }
+                        for (mask in profile.channelMasks) {
+                            val count = Integer.bitCount(mask)
+                            if (count > maxChannelCount) {
+                                maxChannelCount = count
+                            }
+                        }
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+                    try {
+                        val spatializer = manager.spatializer
+                        spatializerAvailable =
+                            spatializer.immersiveAudioLevel != Spatializer.IMMERSIVE_AUDIO_LEVEL_NONE
+                        spatializerEnabled = spatializer.isEnabled
+                    } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {}
+
+        try {
+            val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            for (info in codecList.codecInfos) {
+                if (info.isEncoder) continue
+                if (info.name.lowercase().contains("ffmpeg")) continue
+                for (type in info.supportedTypes) {
+                    when (type.lowercase()) {
+                        "audio/eac3-joc" -> hasDolbyAtmosDecoder = true
+                        "audio/eac3" -> hasEac3Decoder = true
+                        "audio/ac3" -> hasAc3Decoder = true
+                        "audio/vnd.dts", "audio/vnd.dts.hd" -> hasDtsDecoder = true
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        return mapOf(
+            "encodings" to encodings.sorted(),
+            "maxChannelCount" to maxChannelCount,
+            "hasDolbyAtmosDecoder" to hasDolbyAtmosDecoder,
+            "hasEac3Decoder" to hasEac3Decoder,
+            "hasAc3Decoder" to hasAc3Decoder,
+            "hasDtsDecoder" to hasDtsDecoder,
+            "spatializerAvailable" to spatializerAvailable,
+            "spatializerEnabled" to spatializerEnabled,
+        )
     }
 
     private fun openUnknownSourcesSettings(): Boolean {

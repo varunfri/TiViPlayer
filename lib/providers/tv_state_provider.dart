@@ -19,6 +19,7 @@ import '../services/screen_wake_service.dart';
 import '../services/desktop_pip_service.dart';
 import '../services/app_platform.dart';
 import '../services/app_update_service.dart';
+import '../services/audio_capability_service.dart';
 import '../services/device_volume_service.dart';
 import '../services/http_overrides.dart';
 import '../services/playback_classifier.dart';
@@ -28,6 +29,8 @@ enum TvViewMode { quickOverlay, epgGrid, bottomScrollList }
 enum TvContentFilter { all, live, movies, series }
 
 enum MobilePlayerEngine { auto, libmpv, exoPlayer }
+
+enum AudioOutputMode { auto, passthrough, stereo }
 
 enum ChannelSortMode {
   defaultOrder,
@@ -90,6 +93,9 @@ class TvStateProvider extends ChangeNotifier {
   int _bufferSizeBytes = 32 * 1024 * 1024;
   double _playbackRate = 1.0;
   MobilePlayerEngine _mobilePlayerEngine = MobilePlayerEngine.auto;
+  AudioOutputMode _audioOutputMode = AudioOutputMode.auto;
+  AndroidAudioCapabilities _audioCapabilities =
+      AndroidAudioCapabilities.unsupported;
   bool _hardwareDecoding = true;
   bool _mobileGesturesEnabled = true;
   int _osdTimeoutSeconds = 4;
@@ -252,6 +258,8 @@ class TvStateProvider extends ChangeNotifier {
   int get bufferSizeBytes => _bufferSizeBytes;
   double get playbackRate => _playbackRate;
   MobilePlayerEngine get mobilePlayerEngine => _mobilePlayerEngine;
+  AudioOutputMode get audioOutputMode => _audioOutputMode;
+  AndroidAudioCapabilities get audioCapabilities => _audioCapabilities;
   bool get hardwareDecoding => _hardwareDecoding;
   bool get mobileGesturesEnabled =>
       AppPlatform.isAndroidTV ? false : _mobileGesturesEnabled;
@@ -689,6 +697,23 @@ class TvStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setAudioOutputMode(AudioOutputMode mode) {
+    if (_audioOutputMode == mode) return;
+    _audioOutputMode = mode;
+    _persistedSettings['audio_output_mode'] = mode.name;
+    _db.saveSetting('audio_output_mode', mode.name).ignore();
+    notifyListeners();
+  }
+
+  Future<void> refreshAudioCapabilities({bool forceRefresh = false}) async {
+    if (!AppPlatform.isAndroid) return;
+    final caps = await AudioCapabilityService.getCapabilities(
+      forceRefresh: forceRefresh,
+    );
+    _audioCapabilities = caps;
+    notifyListeners();
+  }
+
   void setHardwareDecoding(bool enabled) {
     _hardwareDecoding = enabled;
     _persistedSettings['hardware_decoding'] = enabled ? '1' : '0';
@@ -1052,6 +1077,15 @@ class TvStateProvider extends ChangeNotifier {
           (e) => e.name == _persistedSettings['mobile_player_engine'],
           orElse: () => MobilePlayerEngine.auto,
         );
+      }
+      if (_persistedSettings.containsKey('audio_output_mode')) {
+        _audioOutputMode = AudioOutputMode.values.firstWhere(
+          (e) => e.name == _persistedSettings['audio_output_mode'],
+          orElse: () => AudioOutputMode.auto,
+        );
+      }
+      if (AppPlatform.isAndroid) {
+        refreshAudioCapabilities().ignore();
       }
       if (_persistedSettings.containsKey('hardware_decoding')) {
         _hardwareDecoding = _persistedSettings['hardware_decoding'] != '0';

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/channel.dart';
 import '../providers/tv_state_provider.dart';
+import 'audio_capability_service.dart';
 
 /// Structured presentation metadata for a categorized playback error.
 class PlaybackErrorInfo {
@@ -28,6 +29,8 @@ class PlaybackErrorInfo {
 /// Encapsulates cross-platform video engine selection and error classification
 /// extracted from VideoPlayerWidget for clean separation and unit testing.
 class PlayerEngineRouter {
+  static const String fullSpdifCodecs = 'ac3,eac3,dts,dts-hd,truehd';
+
   /// Determines whether Android playback should use ExoPlayer/Media3 rather than libmpv.
   static bool shouldUseAndroidExoPlayer({
     required bool isAndroid,
@@ -47,6 +50,35 @@ class PlayerEngineRouter {
         path.contains('/dash') ||
         path.contains('/mpd/') ||
         path.endsWith('.ism');
+  }
+
+  /// Resolves libmpv's `audio-spdif` value for Android bitstream passthrough.
+  /// Returns an empty string when passthrough should be disabled.
+  static String resolveMpvAudioSpdif({
+    required bool isAndroid,
+    required AudioOutputMode outputMode,
+    required AndroidAudioCapabilities capabilities,
+    required bool isSoftwareFallback,
+  }) {
+    if (!isAndroid || outputMode == AudioOutputMode.stereo) return '';
+    if (outputMode == AudioOutputMode.passthrough) return fullSpdifCodecs;
+    if (isSoftwareFallback) return '';
+    return capabilities.mpvSpdifValue;
+  }
+
+  /// Resolves libmpv's `audio-channels` value so Dolby/surround-capable Android
+  /// devices are not unconditionally downmixed to stereo during fallback.
+  static String resolveMpvAudioChannels({
+    required AudioOutputMode outputMode,
+    required AndroidAudioCapabilities capabilities,
+    required bool isSoftwareFallback,
+  }) {
+    if (outputMode == AudioOutputMode.stereo) return 'stereo';
+    if (outputMode == AudioOutputMode.passthrough) return 'auto-safe';
+    if (isSoftwareFallback && !capabilities.supportsMultichannel) {
+      return 'stereo';
+    }
+    return 'auto-safe';
   }
 
   /// Returns true when [error] looks like an HTTP/network transport failure

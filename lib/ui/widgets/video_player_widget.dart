@@ -20,6 +20,7 @@ import '../../ui/theme.dart';
 import 'tv_toast.dart';
 import 'cached_logo_image.dart';
 import 'shaka_player/shaka_player_view.dart';
+import '../../services/audio_capability_service.dart';
 import '../../services/hls_manifest_prober.dart';
 import '../../services/player_engine_router.dart';
 
@@ -97,6 +98,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   bool _isAutoRetrying = false;
   bool _showTechnicalDetails = false;
   MobilePlayerEngine? _lastMobileEngine;
+  AudioOutputMode? _lastAudioOutputMode;
   Duration? _pendingResumePosition;
   bool _fallbackToLibmpvSoftware = false;
   bool _forceSoftwareDecoding = false;
@@ -128,6 +130,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     super.initState();
     final tvState = context.read<TvStateProvider>();
     _lastMobileEngine = tvState.mobilePlayerEngine;
+    _lastAudioOutputMode = tvState.audioOutputMode;
     if (_useAndroidExoPlayer) {
       try {
         tvState.registerPlaybackRateCallback((rate) {
@@ -208,9 +211,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   Future<void> _configureMpvProperties() async {
     if (_player == null || _mpvConfigured) return;
     _mpvConfigured = true;
+    final tvState = mounted ? context.read<TvStateProvider>() : null;
+    final bool hwDecodingEnabled = tvState?.hardwareDecoding ?? true;
+    final AudioOutputMode audioOutputMode =
+        tvState?.audioOutputMode ?? AudioOutputMode.auto;
     try {
       final dynamic platform = _player!.platform;
       if (AppPlatform.isAndroid) {
+        final capabilities = await AudioCapabilityService.getCapabilities();
         // media_kit defaults to ao=opensles on Android, which is deprecated on
         // Android 11+ and often produces no audio on modern phones, Android TV,
         // and Bluetooth routes. Prefer Android's native AudioTrack with OpenSL ES fallback.
@@ -218,17 +226,29 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         await platform?.setProperty('audio-fallback-to-null', 'yes');
         await platform?.setProperty('mute', 'no');
         await platform?.setProperty('aid', 'auto');
-        final bool useSoftware =
-            _forceSoftwareDecoding ||
-            (mounted && !context.read<TvStateProvider>().hardwareDecoding);
+        final bool useSoftware = _forceSoftwareDecoding || !hwDecodingEnabled;
+        final String spdif = PlayerEngineRouter.resolveMpvAudioSpdif(
+          isAndroid: AppPlatform.isAndroid,
+          outputMode: audioOutputMode,
+          capabilities: capabilities,
+          isSoftwareFallback: useSoftware,
+        );
+        final String channels = PlayerEngineRouter.resolveMpvAudioChannels(
+          outputMode: audioOutputMode,
+          capabilities: capabilities,
+          isSoftwareFallback: useSoftware,
+        );
+        await platform?.setProperty('audio-spdif', spdif);
+        await platform?.setProperty('audio-channels', channels);
+        debugPrint(
+          '[VideoPlayerWidget][mpv] audioMode=${audioOutputMode.name} spdif="$spdif" channels=$channels caps=${capabilities.summaryLabel}',
+        );
         if (useSoftware) {
-          // Software FFmpeg/dav1d decoding for 10-bit AV1 (p010) and 5.1 E-AC-3 downmix
+          // Software FFmpeg/dav1d decoding for 10-bit AV1 (p010) and unsupported HW codecs
           await platform?.setProperty('hwdec', 'no');
           await platform?.setProperty('vd-lavc-threads', '4');
-          await platform?.setProperty('audio-channels', 'stereo');
         } else {
           await platform?.setProperty('hwdec', 'auto-safe');
-          await platform?.setProperty('audio-channels', 'auto-safe');
         }
       }
       await platform?.setProperty(
@@ -2686,13 +2706,22 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     final currentEngine = context.select<TvStateProvider, MobilePlayerEngine>(
       (s) => s.mobilePlayerEngine,
     );
-    if (_lastMobileEngine != null &&
-        _lastMobileEngine != currentEngine &&
-        AppPlatform.isAndroid) {
+    final currentAudioMode = context.select<TvStateProvider, AudioOutputMode>(
+      (s) => s.audioOutputMode,
+    );
+    final bool engineChanged =
+        _lastMobileEngine != null && _lastMobileEngine != currentEngine;
+    final bool audioModeChanged =
+        _lastAudioOutputMode != null &&
+        _lastAudioOutputMode != currentAudioMode;
+    if ((engineChanged || audioModeChanged) && AppPlatform.isAndroid) {
       _lastMobileEngine = currentEngine;
+      _lastAudioOutputMode = currentAudioMode;
       if (widget.channel != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && widget.channel != null) {
+            _fallbackToLibmpvSoftware = false;
+            _forceSoftwareDecoding = false;
             _disposeAndroidPlayer();
             _disposePlayer();
             _openStream(widget.channel!.streamUrl);
@@ -2701,6 +2730,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       }
     }
     _lastMobileEngine ??= currentEngine;
+    _lastAudioOutputMode ??= currentAudioMode;
 
     if (widget.channel == null) {
       return Container(

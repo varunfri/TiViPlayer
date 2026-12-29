@@ -105,11 +105,15 @@ public final class VideoPlayerTest {
   public void loadsAndPreparesProvidedMediaEnablesAudioFocusByDefault() {
     VideoPlayer videoPlayer = createVideoPlayer();
 
-    verify(mockExoPlayer).setMediaItem(fakeVideoAsset.getMediaItem());
-    verify(mockExoPlayer).prepare();
+    org.mockito.InOrder inOrder = inOrder(mockExoPlayer);
+    inOrder.verify(mockExoPlayer).setAudioAttributes(attributesCaptor.capture(), eq(true));
+    inOrder.verify(mockExoPlayer).setMediaItem(fakeVideoAsset.getMediaItem());
+    inOrder.verify(mockExoPlayer).prepare();
 
-    verify(mockExoPlayer).setAudioAttributes(attributesCaptor.capture(), eq(true));
+    assertEquals(C.USAGE_MEDIA, attributesCaptor.getValue().usage);
     assertEquals(C.AUDIO_CONTENT_TYPE_MOVIE, attributesCaptor.getValue().contentType);
+    assertEquals(
+        C.SPATIALIZATION_BEHAVIOR_AUTO, attributesCaptor.getValue().spatializationBehavior);
 
     videoPlayer.dispose();
   }

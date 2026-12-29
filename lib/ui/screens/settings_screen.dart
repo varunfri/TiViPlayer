@@ -185,6 +185,15 @@ class SettingsScreen extends StatelessWidget {
                     onTap: () => _pickPlayerEngine(context, tvState),
                   ),
                   _divider(),
+                  _buildTile(
+                    icon: Icons.surround_sound_rounded,
+                    iconColor: Colors.tealAccent,
+                    title: 'Audio Output (Dolby / Surround)',
+                    subtitle:
+                        '${_audioOutputModeLabel(tvState.audioOutputMode)} • ${tvState.audioCapabilities.summaryLabel}',
+                    onTap: () => _pickAudioOutputMode(context, tvState),
+                  ),
+                  _divider(),
                 ],
                 _buildSwitchTile(
                   icon: Icons.developer_board_rounded,
@@ -665,6 +674,45 @@ class SettingsScreen extends StatelessWidget {
         ),
       ],
       onSelected: tvState.setMobilePlayerEngine,
+    );
+  }
+
+  String _audioOutputModeLabel(AudioOutputMode mode) {
+    return switch (mode) {
+      AudioOutputMode.auto => 'Auto',
+      AudioOutputMode.passthrough => 'Passthrough',
+      AudioOutputMode.stereo => 'Stereo PCM',
+    };
+  }
+
+  Future<void> _pickAudioOutputMode(
+    BuildContext context,
+    TvStateProvider tvState,
+  ) async {
+    await tvState.refreshAudioCapabilities(forceRefresh: true);
+    if (!context.mounted) return;
+    _showOptionSheet<AudioOutputMode>(
+      context: context,
+      title: 'Audio Output (${tvState.audioCapabilities.summaryLabel})',
+      currentValue: tvState.audioOutputMode,
+      options: const [
+        (
+          AudioOutputMode.auto,
+          'Auto (Recommended)',
+          'Enables Dolby Atmos / surround passthrough only for codecs advertised by this device',
+        ),
+        (
+          AudioOutputMode.passthrough,
+          'Passthrough (Dolby / DTS)',
+          'Passes raw AC-3 / E-AC-3 / DTS / TrueHD bitstream to AVR or soundbar (volume controlled by TV/receiver)',
+        ),
+        (
+          AudioOutputMode.stereo,
+          'Stereo PCM',
+          'Forces 2.0 stereo downmix (best for headphones or basic speakers)',
+        ),
+      ],
+      onSelected: tvState.setAudioOutputMode,
     );
   }
 

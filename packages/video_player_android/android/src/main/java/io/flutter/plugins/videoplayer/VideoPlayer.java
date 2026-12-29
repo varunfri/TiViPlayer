@@ -81,11 +81,14 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
       trackSelector = (DefaultTrackSelector) exoPlayer.getTrackSelector();
     }
 
+    // Set AudioAttributes before preparing so Media3's DefaultAudioSink negotiates
+    // direct/passthrough profiles (e.g. Dolby Atmos E-AC-3 JOC) and Spatializer
+    // using media/movie attributes from the very first track selection.
+    setAudioAttributes(exoPlayer, options.mixWithOthers);
     exoPlayer.setMediaItem(mediaItem);
     exoPlayer.prepare();
     exoPlayerEventListener = createExoPlayerEventListener(exoPlayer, surfaceProducer);
     exoPlayer.addListener(exoPlayerEventListener);
-    setAudioAttributes(exoPlayer, options.mixWithOthers);
   }
 
   public void setDisposeHandler(@Nullable DisposeHandler handler) {
@@ -101,6 +104,7 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
         new AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
             .build(),
         !isMixMode);
   }

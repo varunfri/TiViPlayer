@@ -6,9 +6,11 @@ package io.flutter.plugins.videoplayer;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
@@ -169,6 +171,25 @@ public abstract class ExoPlayerEventListener implements Player.Listener {
         // Find the selected track within this group
         for (int i = 0; i < group.length; i++) {
           if (group.isTrackSelected(i)) {
+            Format format = group.getTrackFormat(i);
+            if (format != null) {
+              Log.d(
+                  "ExoPlayerAudio",
+                  "Selected audio track: id="
+                      + groupIndex
+                      + "_"
+                      + i
+                      + " mime="
+                      + format.sampleMimeType
+                      + " codecs="
+                      + format.codecs
+                      + " channels="
+                      + format.channelCount
+                      + " sampleRate="
+                      + format.sampleRate
+                      + " bitrate="
+                      + format.bitrate);
+            }
             return groupIndex + "_" + i;
           }
         }
