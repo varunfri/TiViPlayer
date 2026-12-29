@@ -3,10 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' hide Playlist;
 import '../../providers/tv_state_provider.dart';
 import '../../services/device_volume_service.dart';
+import '../../services/screen_brightness_service.dart';
 import '../screens/stream_settings_dialog.dart';
 import '../theme.dart';
+import 'player_gesture_controller.dart';
 
 /// Clean, VLC-inspired touch player overlay for mobile portrait and fullscreen.
+///
+/// Gesture handling is delegated to [PlayerGestureController] for strict axis
+/// locking, zero mid-drag `seekTo()` spam, stacked double-tap seeking, pinch
+/// aspect-ratio toggling, dead-zone protection, and controls-lock gating.
 class VlcMobilePlayerOverlay extends StatefulWidget {
   final TvStateProvider tvState;
   final bool isFullscreen;
@@ -29,28 +35,93 @@ class VlcMobilePlayerOverlay extends StatefulWidget {
 
 class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
   bool _showControls = true;
-  bool _isLocked = false;
   Timer? _hideTimer;
-
-  // VLC-style gesture state
-  double _softwareBrightness = 1.0; // 0.15 .. 1.0
-  double _deviceVolume = 0.5;
-  bool _loadingVolume = false;
-  String? _gestureLabel;
-  IconData? _gestureIcon;
-  double? _gestureValue;
-  Timer? _gestureHudTimer;
+  double _softwareBrightness = 1.0;
+  bool _hasOverriddenBrightness = false;
+  late final PlayerGestureController _gestureController;
 
   @override
   void initState() {
     super.initState();
+    _gestureController = PlayerGestureController(
+      onCommitSeek: (target) {
+        widget.tvState.seekTo(target);
+      },
+      onVolumeChanged: (volume) {
+        if (volume > 0.01 && widget.tvState.isMuted) {
+          widget.tvState.toggleMute();
+        }
+        DeviceVolumeService.setVolume(volume);
+      },
+      onBrightnessChanged: (brightness) {
+        if (ScreenBrightnessService.supportsNativeWindowBrightness) {
+          _hasOverriddenBrightness = true;
+          ScreenBrightnessService.setBrightness(brightness);
+        } else {
+          setState(() {
+            _softwareBrightness = brightness.clamp(0.15, 1.0);
+          });
+        }
+      },
+      onTogglePlayPause: () {
+        widget.tvState.togglePlayPause();
+      },
+      onScaleModeChanged: (mode, _) {
+        widget.tvState.setScaleMode(mode);
+      },
+      onSingleTap: _toggleControls,
+      onInteractionStarted: () {
+        _hideTimer?.cancel();
+      },
+      onInteractionEnded: () {
+        if (_showControls) {
+          _scheduleHide();
+        }
+      },
+    );
+    _gestureController.setGesturesEnabled(widget.tvState.mobileGesturesEnabled);
+    _syncHardwareValues();
     _scheduleHide();
+  }
+
+  Future<void> _syncHardwareValues() async {
+    final vol = await DeviceVolumeService.getVolume();
+    final bri = await ScreenBrightnessService.getBrightness();
+    if (!mounted) return;
+    _gestureController.syncVolume(vol);
+    if (ScreenBrightnessService.supportsNativeWindowBrightness) {
+      _gestureController.syncBrightness(bri);
+    } else {
+      _gestureController.syncBrightness(_softwareBrightness);
+    }
+  }
+
+  void _resetWindowBrightnessIfNeeded() {
+    if (_hasOverriddenBrightness) {
+      _hasOverriddenBrightness = false;
+      ScreenBrightnessService.resetBrightness();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant VlcMobilePlayerOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _gestureController.setGesturesEnabled(widget.tvState.mobileGesturesEnabled);
+    if (oldWidget.isFullscreen && !widget.isFullscreen) {
+      _resetWindowBrightnessIfNeeded();
+      if (!ScreenBrightnessService.supportsNativeWindowBrightness &&
+          _softwareBrightness != 1.0) {
+        _softwareBrightness = 1.0;
+        _gestureController.syncBrightness(1.0);
+      }
+    }
   }
 
   @override
   void dispose() {
     _hideTimer?.cancel();
-    _gestureHudTimer?.cancel();
+    _resetWindowBrightnessIfNeeded();
+    _gestureController.dispose();
     super.dispose();
   }
 
@@ -58,7 +129,9 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
     _hideTimer?.cancel();
     final timeout = Duration(seconds: widget.tvState.osdTimeoutSeconds);
     _hideTimer = Timer(timeout, () {
-      if (mounted && widget.tvState.isPlaying) {
+      if (mounted &&
+          widget.tvState.isPlaying &&
+          _gestureController.state == PlayerGestureState.idle) {
         setState(() => _showControls = false);
       }
     });
@@ -80,24 +153,6 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
       setState(() => _showControls = true);
     }
     _scheduleHide();
-  }
-
-  void _showGestureHud(IconData icon, String label, [double? value]) {
-    _gestureHudTimer?.cancel();
-    setState(() {
-      _gestureIcon = icon;
-      _gestureLabel = label;
-      _gestureValue = value;
-    });
-    _gestureHudTimer = Timer(const Duration(milliseconds: 900), () {
-      if (mounted) {
-        setState(() {
-          _gestureIcon = null;
-          _gestureLabel = null;
-          _gestureValue = null;
-        });
-      }
-    });
   }
 
   String _qualityBadge(Player? player) {
@@ -136,107 +191,185 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
     final channel = tvState.activePlayingChannel;
     if (channel == null) return const SizedBox.shrink();
 
-    final dimAlpha = (1.0 - _softwareBrightness).clamp(0.0, 0.85);
+    final isLive =
+        !tvState.isVodStream || tvState.playbackDuration <= Duration.zero;
+    final dimAlpha = ScreenBrightnessService.supportsNativeWindowBrightness
+        ? 0.0
+        : (1.0 - _softwareBrightness).clamp(0.0, 0.85);
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // Software brightness dimming layer
-        if (dimAlpha > 0.01)
-          IgnorePointer(
-            child: Container(color: Colors.black.withValues(alpha: dimAlpha)),
-          ),
+    return ListenableBuilder(
+      listenable: _gestureController,
+      builder: (context, _) {
+        final isLocked = _gestureController.isControlsLocked;
+        final gestureState = _gestureController.state;
+        final doubleTapFeedback = _gestureController.doubleTapFeedback;
+        final zoomBadge = _gestureController.zoomBadgeLabel;
 
-        // Full-surface tap & gesture detector (works even when paused!)
-        LayoutBuilder(
-          builder: (context, constraints) {
-            return GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: _toggleControls,
-              onDoubleTap: () {
-                if (_isLocked) return;
-                widget.onToggleFullscreen();
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            // Software brightness dimming fallback for non-Android platforms
+            if (dimAlpha > 0.01)
+              IgnorePointer(
+                child: Container(
+                  color: Colors.black.withValues(alpha: dimAlpha),
+                ),
+              ),
+
+            // Unified conflict-free gesture layer (always active underneath buttons)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final viewport = Size(
+                  constraints.maxWidth,
+                  constraints.maxHeight,
+                );
+                return Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (_) => _gestureController.onPointerDown(),
+                  onPointerUp: (_) => _gestureController.onPointerUpOrCancel(),
+                  onPointerCancel: (_) =>
+                      _gestureController.onPointerUpOrCancel(),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) {
+                      _gestureController.handleTapUp(
+                        localPosition: details.localPosition,
+                        viewport: viewport,
+                        isLive: isLive,
+                        currentPositionMs:
+                            tvState.playbackPosition.inMilliseconds,
+                        durationMs: tvState.playbackDuration.inMilliseconds,
+                      );
+                    },
+                    onScaleStart: (details) {
+                      if (tvState.mobileGesturesEnabled) {
+                        _syncHardwareValues();
+                      }
+                      _gestureController.handleScaleStart(
+                        localFocalPoint: details.localFocalPoint,
+                        viewport: viewport,
+                        pointerCount: details.pointerCount,
+                        currentPositionMs:
+                            tvState.playbackPosition.inMilliseconds,
+                        durationMs: tvState.playbackDuration.inMilliseconds,
+                      );
+                    },
+                    onScaleUpdate: (details) {
+                      _gestureController.handleScaleUpdate(
+                        localFocalPoint: details.localFocalPoint,
+                        viewport: viewport,
+                        pointerCount: details.pointerCount,
+                        scale: details.scale,
+                        isLive: isLive,
+                        durationMs: tvState.playbackDuration.inMilliseconds,
+                      );
+                    },
+                    onScaleEnd: (_) => _gestureController.handleScaleEnd(),
+                    child: const SizedBox.expand(),
+                  ),
+                );
               },
-              onVerticalDragStart: (details) async {
-                if (_isLocked || !tvState.mobileGesturesEnabled) return;
-                final isRight =
-                    details.localPosition.dx >= constraints.maxWidth / 2;
-                if (isRight && !_loadingVolume) {
-                  _loadingVolume = true;
-                  _deviceVolume = await DeviceVolumeService.getVolume();
-                  _loadingVolume = false;
-                }
-              },
-              onVerticalDragUpdate: (details) {
-                if (_isLocked || !tvState.mobileGesturesEnabled) return;
-                final h = constraints.maxHeight;
-                if (h <= 0) return;
-                final delta = -details.delta.dy / (h * 0.8);
-                final isLeft =
-                    details.localPosition.dx < constraints.maxWidth / 2;
+            ),
 
-                if (isLeft) {
-                  _softwareBrightness = (_softwareBrightness + delta).clamp(
-                    0.15,
-                    1.0,
-                  );
-                  _showGestureHud(
-                    Icons.brightness_6_rounded,
-                    '${(_softwareBrightness * 100).round()}%',
-                    _softwareBrightness,
-                  );
-                } else {
-                  _deviceVolume = (_deviceVolume + delta).clamp(0.0, 1.0);
-                  if (_deviceVolume > 0.01 && tvState.isMuted) {
-                    tvState.toggleMute();
-                  }
-                  DeviceVolumeService.setVolume(_deviceVolume);
-                  _showGestureHud(
-                    _deviceVolume <= 0.01
-                        ? Icons.volume_off_rounded
-                        : Icons.volume_up_rounded,
-                    '${(_deviceVolume * 100).round()}%',
-                    _deviceVolume,
-                  );
-                }
-              },
-              child: const SizedBox.expand(),
-            );
-          },
-        ),
+            // Main VLC-Style Controls Overlay (IgnorePointer on scrim so drags pass through)
+            IgnorePointer(
+              ignoring: !(_showControls && !isLocked),
+              child: AnimatedOpacity(
+                opacity: (_showControls && !isLocked) ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 180),
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.78),
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.85),
+                      ],
+                      stops: const [0.0, 0.45, 1.0],
+                    ),
+                  ),
+                  child: SafeArea(
+                    bottom: widget.isFullscreen,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _buildTopBar(context, tvState, channel),
+                        _buildCenterTransport(tvState),
+                        _buildBottomBar(context, tvState),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
 
-        // Locked Screen Minimal Unlock Button
-        if (_isLocked && _showControls)
-          Positioned(
-            left: 16,
-            bottom: 16,
-            child: SafeArea(
-              child: Material(
-                color: Colors.black.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(24),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(24),
-                  onTap: () {
-                    setState(() => _isLocked = false);
-                    _keepControlsAlive();
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            // Double-Tap Stacked Ripple / Arc Feedback
+            if (doubleTapFeedback != null)
+              _buildDoubleTapOverlay(doubleTapFeedback),
+
+            // VLC-Style Center Seek Preview Pill
+            if (gestureState == PlayerGestureState.seeking)
+              _buildSeekPreviewPill(),
+
+            // Vertical Brightness Bar (opposite side of left-half drag)
+            if (gestureState == PlayerGestureState.adjustingBrightness)
+              _buildVerticalHudBar(
+                alignment: Alignment.centerRight,
+                icon: _gestureController.brightness < 0.35
+                    ? Icons.brightness_low_rounded
+                    : _gestureController.brightness < 0.75
+                    ? Icons.brightness_medium_rounded
+                    : Icons.brightness_high_rounded,
+                value: _gestureController.brightness,
+                color: Colors.amberAccent,
+              ),
+
+            // Vertical Volume Bar (opposite side of right-half drag)
+            if (gestureState == PlayerGestureState.adjustingVolume)
+              _buildVerticalHudBar(
+                alignment: Alignment.centerLeft,
+                icon: _gestureController.volume <= 0.01
+                    ? Icons.volume_off_rounded
+                    : _gestureController.volume < 0.5
+                    ? Icons.volume_down_rounded
+                    : Icons.volume_up_rounded,
+                value: _gestureController.volume,
+                color: TvTheme.primaryAccent,
+              ),
+
+            // Pinch Zoom Badge ("Zoom: Fill" / "Zoom: Fit")
+            if (zoomBadge != null && gestureState != PlayerGestureState.seeking)
+              Center(
+                child: IgnorePointer(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: Colors.white12),
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          Icons.lock_open_rounded,
-                          color: TvTheme.primaryAccent,
+                          zoomBadge.contains('Fill')
+                              ? Icons.zoom_out_map_rounded
+                              : Icons.fit_screen_rounded,
+                          color: Colors.white,
                           size: 18,
                         ),
-                        SizedBox(width: 6),
+                        const SizedBox(width: 8),
                         Text(
-                          'Unlock',
-                          style: TextStyle(
+                          zoomBadge,
+                          style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
@@ -244,92 +377,260 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
                   ),
                 ),
               ),
+
+            // Locked Screen Minimal Unlock Button
+            if (isLocked && _showControls)
+              Positioned(
+                left: 16,
+                bottom: 16,
+                child: SafeArea(
+                  child: Material(
+                    color: Colors.black.withValues(alpha: 0.76),
+                    borderRadius: BorderRadius.circular(24),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: () {
+                        _gestureController.setControlsLocked(false);
+                        _keepControlsAlive();
+                      },
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.lock_open_rounded,
+                              color: TvTheme.primaryAccent,
+                              size: 18,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Unlock',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSeekPreviewPill() {
+    final isForward = _gestureController.seekDeltaMs >= 0;
+    return Center(
+      child: IgnorePointer(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.80),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isForward
+                        ? Icons.fast_forward_rounded
+                        : Icons.fast_rewind_rounded,
+                    color: TvTheme.primaryAccent,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _gestureController.seekPreviewLabel,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: 170,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: _gestureController.seekProgress,
+                    minHeight: 4,
+                    backgroundColor: Colors.white24,
+                    color: TvTheme.primaryAccent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVerticalHudBar({
+    required Alignment alignment,
+    required IconData icon,
+    required double value,
+    required Color color,
+  }) {
+    return Align(
+      alignment: alignment,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: IgnorePointer(
+          child: Container(
+            width: 44,
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.78),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: Colors.white, size: 20),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 96,
+                  width: 6,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Stack(
+                      alignment: Alignment.bottomCenter,
+                      children: [
+                        Container(color: Colors.white24),
+                        FractionallySizedBox(
+                          heightFactor: value.clamp(0.0, 1.0),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: color,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${(value * 100).round()}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
             ),
           ),
+        ),
+      ),
+    );
+  }
 
-        // VLC-Style Center Gesture HUD (Brightness / Volume / Seek)
-        if (_gestureLabel != null)
-          Center(
-            child: IgnorePointer(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.75),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white12),
-                ),
+  Widget _buildDoubleTapOverlay(DoubleTapFeedback feedback) {
+    if (feedback.zone == DoubleTapZone.center) {
+      return Center(
+        child: IgnorePointer(
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey('dt_center_${feedback.sequence}'),
+            tween: Tween(begin: 0.85, end: 1.05),
+            duration: const Duration(milliseconds: 220),
+            builder: (context, scale, child) {
+              return Transform.scale(scale: scale, child: child);
+            },
+            child: Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.62),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                widget.tvState.isPlaying
+                    ? Icons.play_arrow_rounded
+                    : Icons.pause_rounded,
+                color: Colors.white,
+                size: 40,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final isLeft = feedback.zone == DoubleTapZone.left;
+    final seconds = (feedback.cumulativeDeltaMs.abs() / 1000).round();
+    final label = isLeft ? '-${seconds}s' : '+${seconds}s';
+
+    return Align(
+      alignment: isLeft ? Alignment.centerLeft : Alignment.centerRight,
+      child: FractionallySizedBox(
+        widthFactor: 0.36,
+        heightFactor: 1.0,
+        child: IgnorePointer(
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey('dt_${feedback.zone.name}_${feedback.sequence}'),
+            tween: Tween(begin: 0.45, end: 1.0),
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            builder: (context, opacity, child) {
+              return Opacity(opacity: opacity, child: child);
+            },
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.16),
+                borderRadius: isLeft
+                    ? const BorderRadius.horizontal(right: Radius.circular(180))
+                    : const BorderRadius.horizontal(left: Radius.circular(180)),
+              ),
+              child: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(_gestureIcon, color: Colors.white, size: 28),
-                    const SizedBox(height: 6),
+                    Icon(
+                      isLeft
+                          ? Icons.fast_rewind_rounded
+                          : Icons.fast_forward_rounded,
+                      color: Colors.white,
+                      size: 32,
+                    ),
+                    const SizedBox(height: 4),
                     Text(
-                      _gestureLabel!,
+                      label,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 13,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
-                    if (_gestureValue != null) ...[
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        width: 72,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(3),
-                          child: LinearProgressIndicator(
-                            value: _gestureValue,
-                            minHeight: 4,
-                            backgroundColor: Colors.white24,
-                            color: TvTheme.primaryAccent,
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
             ),
           ),
-
-        // Main VLC-Style Controls Overlay
-        if (_showControls && !_isLocked)
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: _toggleControls,
-              onDoubleTap: widget.onToggleFullscreen,
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.78),
-                      Colors.black.withValues(alpha: 0.18),
-                      Colors.black.withValues(alpha: 0.85),
-                    ],
-                    stops: const [0.0, 0.45, 1.0],
-                  ),
-                ),
-                child: SafeArea(
-                  bottom: widget.isFullscreen,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _buildTopBar(context, tvState, channel),
-                      _buildCenterTransport(tvState),
-                      _buildBottomBar(context, tvState),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
+        ),
+      ),
     );
   }
 
@@ -353,7 +654,10 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
             IconButton(
               icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
               tooltip: 'Exit Fullscreen',
-              onPressed: widget.onToggleFullscreen,
+              onPressed: () {
+                _resetWindowBrightnessIfNeeded();
+                widget.onToggleFullscreen();
+              },
             ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -550,10 +854,8 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
                 ),
                 tooltip: 'Lock Controls',
                 onPressed: () {
-                  setState(() {
-                    _isLocked = true;
-                    _showControls = true;
-                  });
+                  _gestureController.setControlsLocked(true);
+                  setState(() => _showControls = true);
                   _scheduleHide();
                 },
               ),
@@ -638,7 +940,12 @@ class _VlcMobilePlayerOverlayState extends State<VlcMobilePlayerOverlay> {
                   size: 22,
                 ),
                 tooltip: widget.isFullscreen ? 'Exit Fullscreen' : 'Fullscreen',
-                onPressed: widget.onToggleFullscreen,
+                onPressed: () {
+                  if (widget.isFullscreen) {
+                    _resetWindowBrightnessIfNeeded();
+                  }
+                  widget.onToggleFullscreen();
+                },
               ),
             ],
           ),

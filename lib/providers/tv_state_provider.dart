@@ -33,6 +33,8 @@ enum MobilePlayerEngine { auto, libmpv, exoPlayer }
 
 enum AudioOutputMode { auto, passthrough, stereo }
 
+enum AudioEnhancementMode { off, dialogueBoost, nightMode, richSpatial }
+
 enum ChannelSortMode {
   defaultOrder,
   nameAsc,
@@ -95,6 +97,7 @@ class TvStateProvider extends ChangeNotifier {
   double _playbackRate = 1.0;
   MobilePlayerEngine _mobilePlayerEngine = MobilePlayerEngine.auto;
   AudioOutputMode _audioOutputMode = AudioOutputMode.auto;
+  AudioEnhancementMode _audioEnhancementMode = AudioEnhancementMode.off;
   AndroidAudioCapabilities _audioCapabilities =
       AndroidAudioCapabilities.unsupported;
   bool _hardwareDecoding = true;
@@ -264,6 +267,7 @@ class TvStateProvider extends ChangeNotifier {
   double get playbackRate => _playbackRate;
   MobilePlayerEngine get mobilePlayerEngine => _mobilePlayerEngine;
   AudioOutputMode get audioOutputMode => _audioOutputMode;
+  AudioEnhancementMode get audioEnhancementMode => _audioEnhancementMode;
   AndroidAudioCapabilities get audioCapabilities => _audioCapabilities;
   bool get hardwareDecoding => _hardwareDecoding;
   bool get mobileGesturesEnabled =>
@@ -796,6 +800,19 @@ class TvStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setAudioEnhancementMode(AudioEnhancementMode mode) {
+    if (_audioEnhancementMode == mode) return;
+    _audioEnhancementMode = mode;
+    _persistedSettings['audio_enhancement_mode'] = mode.name;
+    _db.saveSetting('audio_enhancement_mode', mode.name).ignore();
+    notifyListeners();
+  }
+
+  void _onAudioCapabilitiesChanged(AndroidAudioCapabilities caps) {
+    _audioCapabilities = caps;
+    notifyListeners();
+  }
+
   Future<void> refreshAudioCapabilities({bool forceRefresh = false}) async {
     if (!AppPlatform.isAndroid) return;
     final caps = await AudioCapabilityService.getCapabilities(
@@ -1166,6 +1183,9 @@ class TvStateProvider extends ChangeNotifier {
   @override
   void dispose() {
     ScreenWakeService.releaseWakeLock();
+    AudioCapabilityService.removeCapabilitiesListener(
+      _onAudioCapabilitiesChanged,
+    );
     _epgRefreshTimer?.cancel();
     _epgAutoSyncTimer?.cancel();
     RecordingScheduler.instance.dispose();
@@ -1253,7 +1273,16 @@ class TvStateProvider extends ChangeNotifier {
           orElse: () => AudioOutputMode.auto,
         );
       }
+      if (_persistedSettings.containsKey('audio_enhancement_mode')) {
+        _audioEnhancementMode = AudioEnhancementMode.values.firstWhere(
+          (e) => e.name == _persistedSettings['audio_enhancement_mode'],
+          orElse: () => AudioEnhancementMode.off,
+        );
+      }
       if (AppPlatform.isAndroid) {
+        AudioCapabilityService.addCapabilitiesListener(
+          _onAudioCapabilitiesChanged,
+        );
         refreshAudioCapabilities().ignore();
       }
       if (_persistedSettings.containsKey('hardware_decoding')) {

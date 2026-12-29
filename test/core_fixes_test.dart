@@ -291,6 +291,118 @@ void main() {
     });
 
     test(
+      'guards raw passthrough by route and resolves audio enhancement filters',
+      () {
+        final speakerCaps = AndroidAudioCapabilities.fromMap({
+          'activeRoute': 'speaker',
+          'activeDeviceName': 'Built-in Speaker',
+          'encodings': ['ac3', 'eac3-joc'],
+          'maxChannelCount': 2,
+          'hasDolbyAtmosDecoder': true,
+          'spatializerAvailable': true,
+          'spatializerEnabled': true,
+          'canSpatialize': false,
+        });
+        expect(speakerCaps.activeRoute, AudioOutputRoute.speaker);
+        expect(speakerCaps.supportsDolbyAtmos, isFalse);
+        expect(speakerCaps.supportsPassthrough, isFalse);
+        expect(
+          speakerCaps.summaryLabel,
+          contains('Atmos unavailable on speaker'),
+        );
+        // Never send raw spdif to speaker even when forced to passthrough.
+        expect(
+          PlayerEngineRouter.resolveMpvAudioSpdif(
+            isAndroid: true,
+            outputMode: AudioOutputMode.passthrough,
+            capabilities: speakerCaps,
+            isSoftwareFallback: false,
+          ),
+          '',
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvAudioChannels(
+            outputMode: AudioOutputMode.auto,
+            capabilities: speakerCaps,
+            isSoftwareFallback: false,
+          ),
+          'stereo',
+        );
+
+        final btSpatialCaps = AndroidAudioCapabilities.fromMap({
+          'activeRoute': 'bluetooth',
+          'activeDeviceName': 'Pixel Buds Pro',
+          'encodings': <String>[],
+          'maxChannelCount': 2,
+          'spatializerAvailable': true,
+          'spatializerEnabled': true,
+          'canSpatialize': true,
+        });
+        expect(btSpatialCaps.supportsDolbyAtmos, isTrue);
+        expect(btSpatialCaps.supportsPassthrough, isFalse);
+        expect(
+          PlayerEngineRouter.resolveMpvAudioSpdif(
+            isAndroid: true,
+            outputMode: AudioOutputMode.passthrough,
+            capabilities: btSpatialCaps,
+            isSoftwareFallback: false,
+          ),
+          '',
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvAudioChannels(
+            outputMode: AudioOutputMode.auto,
+            capabilities: btSpatialCaps,
+            isSoftwareFallback: false,
+          ),
+          'auto-safe',
+        );
+
+        // Filters bypass during passthrough and richSpatial bypasses active Atmos.
+        expect(
+          PlayerEngineRouter.resolveMpvAudioFilters(
+            enhancementMode: AudioEnhancementMode.dialogueBoost,
+            isPassthroughActive: true,
+            capabilities: speakerCaps,
+          ),
+          '',
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvAudioFilters(
+            enhancementMode: AudioEnhancementMode.dialogueBoost,
+            isPassthroughActive: false,
+            capabilities: speakerCaps,
+          ),
+          contains('dynaudnorm'),
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvAudioFilters(
+            enhancementMode: AudioEnhancementMode.nightMode,
+            isPassthroughActive: false,
+            capabilities: speakerCaps,
+          ),
+          contains('dynaudnorm'),
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvAudioFilters(
+            enhancementMode: AudioEnhancementMode.richSpatial,
+            isPassthroughActive: false,
+            capabilities: btSpatialCaps,
+          ),
+          '',
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvAudioFilters(
+            enhancementMode: AudioEnhancementMode.richSpatial,
+            isPassthroughActive: false,
+            capabilities: speakerCaps,
+          ),
+          contains('extrastereo'),
+        );
+      },
+    );
+
+    test(
       'AppUpdateService compares CI-encoded Android versionCode against GitHub tag suffixes',
       () {
         // CI-encoded v1.1.12+2 (1011202) -> v1.1.12+3

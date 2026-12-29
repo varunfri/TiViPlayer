@@ -53,7 +53,8 @@ class PlayerEngineRouter {
   }
 
   /// Resolves libmpv's `audio-spdif` value for Android bitstream passthrough.
-  /// Returns an empty string when passthrough should be disabled.
+  /// Returns an empty string when passthrough should be disabled (including on
+  /// speaker, wired headphones, or Bluetooth where raw bitstreams cause silence).
   static String resolveMpvAudioSpdif({
     required bool isAndroid,
     required AudioOutputMode outputMode,
@@ -61,24 +62,72 @@ class PlayerEngineRouter {
     required bool isSoftwareFallback,
   }) {
     if (!isAndroid || outputMode == AudioOutputMode.stereo) return '';
+    if (!capabilities.activeRoute.supportsRawPassthrough) return '';
     if (outputMode == AudioOutputMode.passthrough) return fullSpdifCodecs;
     if (isSoftwareFallback) return '';
     return capabilities.mpvSpdifValue;
   }
 
-  /// Resolves libmpv's `audio-channels` value so Dolby/surround-capable Android
-  /// devices are not unconditionally downmixed to stereo during fallback.
+  /// Resolves libmpv's `audio-channels` value so Dolby/Spatializer-capable routes
+  /// preserve multichannel beds while plain built-in speakers get clean stereo downmix.
   static String resolveMpvAudioChannels({
     required AudioOutputMode outputMode,
     required AndroidAudioCapabilities capabilities,
     required bool isSoftwareFallback,
   }) {
     if (outputMode == AudioOutputMode.stereo) return 'stereo';
-    if (outputMode == AudioOutputMode.passthrough) return 'auto-safe';
+    if (outputMode == AudioOutputMode.passthrough &&
+        capabilities.activeRoute.supportsRawPassthrough) {
+      return 'auto-safe';
+    }
+    if (capabilities.activeRoute == AudioOutputRoute.speaker &&
+        !capabilities.canSpatialize) {
+      return 'stereo';
+    }
     if (isSoftwareFallback && !capabilities.supportsMultichannel) {
       return 'stereo';
     }
     return 'auto-safe';
+  }
+
+  /// Resolves libmpv's `af` audio filter chain for cross-platform audio enhancement.
+  /// Automatically bypasses filtering during raw bitstream passthrough, and bypasses
+  /// [AudioEnhancementMode.richSpatial] when native Atmos / Spatializer is already active.
+  static String resolveMpvAudioFilters({
+    required AudioEnhancementMode enhancementMode,
+    required bool isPassthroughActive,
+    required AndroidAudioCapabilities capabilities,
+  }) {
+    if (isPassthroughActive || enhancementMode == AudioEnhancementMode.off) {
+      return '';
+    }
+    switch (enhancementMode) {
+      case AudioEnhancementMode.off:
+        return '';
+      case AudioEnhancementMode.dialogueBoost:
+        return 'lavfi=[highpass=f=80,equalizer=f=2200:t=q:w=1.2:g=4,equalizer=f=4500:t=q:w=1.5:g=2,dynaudnorm=f=150:g=11:p=0.92]';
+      case AudioEnhancementMode.nightMode:
+        return 'lavfi=[dynaudnorm=f=200:g=15:m=8:p=0.88:r=0.9]';
+      case AudioEnhancementMode.richSpatial:
+        if (capabilities.supportsDolbyAtmos) return '';
+        return 'lavfi=[equalizer=f=90:t=q:w=1.0:g=3,equalizer=f=8000:t=q:w=1.0:g=2.5,extrastereo=m=1.25]';
+    }
+  }
+
+  /// Suggests the best enhancement preset for the currently active route.
+  static String recommendedEnhancementHint(
+    AndroidAudioCapabilities capabilities,
+  ) {
+    if (capabilities.supportsPassthrough) {
+      return 'Recommended: Original (keeps Atmos/surround bitstream intact)';
+    }
+    if (capabilities.supportsDolbyAtmos) {
+      return 'Recommended: Original or Dialogue Boost (device Spatial Audio is active)';
+    }
+    if (capabilities.activeRoute == AudioOutputRoute.speaker) {
+      return 'Recommended: Dialogue Boost or Night Mode for clearer speaker audio';
+    }
+    return 'Recommended: Dialogue Boost or Rich / Spatial';
   }
 
   /// Returns true when [error] looks like an HTTP/network transport failure

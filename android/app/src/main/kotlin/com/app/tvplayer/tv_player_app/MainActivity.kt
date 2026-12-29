@@ -14,6 +14,7 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -23,6 +24,8 @@ import android.media.Spatializer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Rational
 import android.view.WindowManager
@@ -46,6 +49,10 @@ class MainActivity : FlutterFragmentActivity() {
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener {
         // Focus changes are handled gracefully by the system / player engines.
     }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var audioCallbacksRegistered = false
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var spatializerListener: Any? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -189,6 +196,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         setupPendingIntents()
         registerPipReceiver()
+        registerAudioRouteCallbacks()
 
         pipChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -249,6 +257,14 @@ class MainActivity : FlutterFragmentActivity() {
                     updateKeepScreenOn(keepOn)
                     result.success(true)
                 }
+                "getWindowBrightness" -> {
+                    result.success(getWindowBrightness())
+                }
+                "setWindowBrightness" -> {
+                    val brightness = call.argument<Double>("brightness") ?: -1.0
+                    setWindowBrightness(brightness.toFloat())
+                    result.success(true)
+                }
                 "requestAudioFocus" -> {
                     result.success(requestMediaAudioFocus())
                 }
@@ -272,6 +288,40 @@ class MainActivity : FlutterFragmentActivity() {
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    private fun getWindowBrightness(): Double {
+        return try {
+            val override = window.attributes.screenBrightness
+            if (override >= 0f) {
+                override.toDouble().coerceIn(0.01, 1.0)
+            } else {
+                val sys = Settings.System.getInt(
+                    contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS,
+                    180
+                )
+                (sys / 255.0).coerceIn(0.01, 1.0)
+            }
+        } catch (_: Exception) {
+            0.7
+        }
+    }
+
+    private fun setWindowBrightness(brightness: Float) {
+        runOnUiThread {
+            try {
+                val lp = window.attributes
+                lp.screenBrightness = if (brightness < 0f) {
+                    WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                } else {
+                    brightness.coerceIn(0.01f, 1.0f)
+                }
+                window.attributes = lp
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -591,15 +641,124 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun classifyAudioRoute(type: Int): String {
+        return when {
+            type == AudioDeviceInfo.TYPE_HDMI ||
+                type == AudioDeviceInfo.TYPE_HDMI_ARC ||
+                type == AudioDeviceInfo.TYPE_LINE_DIGITAL ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    type == AudioDeviceInfo.TYPE_HDMI_EARC) -> "hdmi"
+            type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    type == AudioDeviceInfo.TYPE_HEARING_AID) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        type == AudioDeviceInfo.TYPE_BLE_SPEAKER)) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    type == AudioDeviceInfo.TYPE_BLE_BROADCAST) -> "bluetooth"
+            type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    type == AudioDeviceInfo.TYPE_USB_HEADSET) -> "wired"
+            type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+            else -> "unknown"
+        }
+    }
+
+    private fun routePriority(route: String): Int {
+        return when (route) {
+            "hdmi" -> 4
+            "bluetooth" -> 3
+            "wired" -> 2
+            "speaker" -> 1
+            else -> 0
+        }
+    }
+
+    private fun pushAudioCapabilities() {
+        mainHandler.post {
+            try {
+                pipChannel?.invokeMethod("onAudioCapabilitiesChanged", getAudioCapabilities())
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun registerAudioRouteCallbacks() {
+        if (audioCallbacksRegistered) return
+        val manager = audioManager
+            ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager).also {
+                audioManager = it
+            }
+            ?: return
+        try {
+            val callback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                    pushAudioCapabilities()
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                    pushAudioCapabilities()
+                }
+            }
+            audioDeviceCallback = callback
+            manager.registerAudioDeviceCallback(callback, mainHandler)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+                try {
+                    val listener = object : Spatializer.OnSpatializerStateChangedListener {
+                        override fun onSpatializerEnabledChanged(spat: Spatializer, enabled: Boolean) {
+                            pushAudioCapabilities()
+                        }
+
+                        override fun onSpatializerAvailableChanged(spat: Spatializer, available: Boolean) {
+                            pushAudioCapabilities()
+                        }
+                    }
+                    spatializerListener = listener
+                    manager.spatializer.addOnSpatializerStateChangedListener(
+                        { r -> mainHandler.post(r) },
+                        listener
+                    )
+                } catch (_: Exception) {}
+            }
+            audioCallbacksRegistered = true
+        } catch (_: Exception) {}
+    }
+
+    private fun unregisterAudioRouteCallbacks() {
+        if (!audioCallbacksRegistered) return
+        val manager = audioManager
+        if (manager != null) {
+            try {
+                audioDeviceCallback?.let { manager.unregisterAudioDeviceCallback(it) }
+            } catch (_: Exception) {}
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+                try {
+                    val listener = spatializerListener as? Spatializer.OnSpatializerStateChangedListener
+                    if (listener != null) {
+                        manager.spatializer.removeOnSpatializerStateChangedListener(listener)
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+        audioDeviceCallback = null
+        spatializerListener = null
+        audioCallbacksRegistered = false
+    }
+
     private fun getAudioCapabilities(): Map<String, Any> {
         val encodings = mutableSetOf<String>()
         var maxChannelCount = 2
+        var activeRoute = "speaker"
+        var activeDeviceName = "Built-in Speaker"
         var hasDolbyAtmosDecoder = false
         var hasEac3Decoder = false
         var hasAc3Decoder = false
         var hasDtsDecoder = false
         var spatializerAvailable = false
         var spatializerEnabled = false
+        var canSpatialize = false
 
         val manager = audioManager
             ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager).also {
@@ -608,11 +767,57 @@ class MainActivity : FlutterFragmentActivity() {
 
         try {
             if (manager != null) {
-                val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                for (device in outputs) {
+                val mediaAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+
+                val routedDevices: List<AudioDeviceInfo> =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val direct = manager.getAudioDevicesForAttributes(mediaAttrs)
+                        if (direct.isNotEmpty()) direct
+                        else manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+                    } else {
+                        manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+                    }
+
+                var bestPriority = -1
+                var primaryDevice: AudioDeviceInfo? = null
+                for (device in routedDevices) {
                     if (device.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) continue
-                    for (encoding in device.encodings) {
-                        mapAudioEncoding(encoding)?.let { encodings.add(it) }
+                    val route = classifyAudioRoute(device.type)
+                    val prio = routePriority(route)
+                    if (prio > bestPriority) {
+                        bestPriority = prio
+                        activeRoute = if (route == "unknown") "speaker" else route
+                        primaryDevice = device
+                    }
+                }
+
+                if (primaryDevice != null) {
+                    val productName = primaryDevice.productName?.toString()?.trim().orEmpty()
+                    activeDeviceName = if (productName.isNotEmpty()) {
+                        productName
+                    } else {
+                        when (activeRoute) {
+                            "hdmi" -> "HDMI / Soundbar"
+                            "bluetooth" -> "Bluetooth Audio"
+                            "wired" -> "Wired Headphones"
+                            else -> "Built-in Speaker"
+                        }
+                    }
+                }
+
+                // Collect passthrough encodings only from the active routed class so
+                // an idle HDMI port never reports Atmos passthrough for built-in speakers.
+                for (device in routedDevices) {
+                    if (device.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) continue
+                    val route = classifyAudioRoute(device.type)
+                    if (route != activeRoute && bestPriority > 1) continue
+                    if (activeRoute == "hdmi") {
+                        for (encoding in device.encodings) {
+                            mapAudioEncoding(encoding)?.let { encodings.add(it) }
+                        }
                     }
                     for (channels in device.channelCounts) {
                         if (channels > maxChannelCount) {
@@ -621,12 +826,8 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 }
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    val attrs = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                        .build()
-                    val profiles = manager.getDirectProfilesForAttributes(attrs)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && activeRoute == "hdmi") {
+                    val profiles = manager.getDirectProfilesForAttributes(mediaAttrs)
                     for (profile in profiles) {
                         mapAudioEncoding(profile.format)?.let { encodings.add(it) }
                         for (mask in profile.channelMasks) {
@@ -642,8 +843,17 @@ class MainActivity : FlutterFragmentActivity() {
                     try {
                         val spatializer = manager.spatializer
                         spatializerAvailable =
-                            spatializer.immersiveAudioLevel != Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE
+                            spatializer.immersiveAudioLevel != Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE &&
+                                spatializer.isAvailable
                         spatializerEnabled = spatializer.isEnabled
+                        if (spatializerAvailable && spatializerEnabled) {
+                            val test51Format = AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_5POINT1)
+                                .setSampleRate(48000)
+                                .build()
+                            canSpatialize = spatializer.canBeSpatialized(mediaAttrs, test51Format)
+                        }
                     } catch (_: Exception) {}
                 }
             }
@@ -666,6 +876,8 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: Exception) {}
 
         return mapOf(
+            "activeRoute" to activeRoute,
+            "activeDeviceName" to activeDeviceName,
             "encodings" to encodings.sorted(),
             "maxChannelCount" to maxChannelCount,
             "hasDolbyAtmosDecoder" to hasDolbyAtmosDecoder,
@@ -674,6 +886,7 @@ class MainActivity : FlutterFragmentActivity() {
             "hasDtsDecoder" to hasDtsDecoder,
             "spatializerAvailable" to spatializerAvailable,
             "spatializerEnabled" to spatializerEnabled,
+            "canSpatialize" to canSpatialize,
         )
     }
 
@@ -766,8 +979,10 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        unregisterAudioRouteCallbacks()
         abandonMediaAudioFocus()
         updateKeepScreenOn(false)
+        setWindowBrightness(-1f)
         try {
             unregisterReceiver(pipActionReceiver)
         } catch (_: Exception) {}

@@ -99,6 +99,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   bool _showTechnicalDetails = false;
   MobilePlayerEngine? _lastMobileEngine;
   AudioOutputMode? _lastAudioOutputMode;
+  AudioEnhancementMode? _lastAudioEnhancementMode;
+  AudioOutputRoute? _lastAudioRoute;
   Duration? _pendingResumePosition;
   bool _fallbackToLibmpvSoftware = false;
   bool _forceSoftwareDecoding = false;
@@ -131,6 +133,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     final tvState = context.read<TvStateProvider>();
     _lastMobileEngine = tvState.mobilePlayerEngine;
     _lastAudioOutputMode = tvState.audioOutputMode;
+    _lastAudioEnhancementMode = tvState.audioEnhancementMode;
+    _lastAudioRoute = tvState.audioCapabilities.activeRoute;
     if (_useAndroidExoPlayer) {
       try {
         tvState.registerPlaybackRateCallback((rate) {
@@ -208,6 +212,45 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     }
   }
 
+  Future<void> _applyLiveMpvAudioSettings({
+    required AudioOutputMode outputMode,
+    required AudioEnhancementMode enhancementMode,
+    required AndroidAudioCapabilities capabilities,
+    required bool hwDecodingEnabled,
+  }) async {
+    if (_player == null || _useAndroidExoPlayer) return;
+    try {
+      final dynamic platform = _player!.platform;
+      final bool useSoftware = _forceSoftwareDecoding || !hwDecodingEnabled;
+      final String spdif = PlayerEngineRouter.resolveMpvAudioSpdif(
+        isAndroid: AppPlatform.isAndroid,
+        outputMode: outputMode,
+        capabilities: capabilities,
+        isSoftwareFallback: useSoftware,
+      );
+      final String channels = PlayerEngineRouter.resolveMpvAudioChannels(
+        outputMode: outputMode,
+        capabilities: capabilities,
+        isSoftwareFallback: useSoftware,
+      );
+      final String filters = PlayerEngineRouter.resolveMpvAudioFilters(
+        enhancementMode: enhancementMode,
+        isPassthroughActive: spdif.isNotEmpty,
+        capabilities: capabilities,
+      );
+      if (AppPlatform.isAndroid) {
+        await platform?.setProperty('audio-spdif', spdif);
+        await platform?.setProperty('audio-channels', channels);
+      }
+      await platform?.setProperty('af', filters);
+      debugPrint(
+        '[VideoPlayerWidget][mpv] liveAudio route=${capabilities.activeRoute.name} mode=${outputMode.name} spdif="$spdif" channels=$channels enhance=${enhancementMode.name} af="$filters"',
+      );
+    } catch (e) {
+      debugPrint('[VideoPlayerWidget] Failed to update live mpv audio: $e');
+    }
+  }
+
   Future<void> _configureMpvProperties() async {
     if (_player == null || _mpvConfigured) return;
     _mpvConfigured = true;
@@ -215,10 +258,15 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     final bool hwDecodingEnabled = tvState?.hardwareDecoding ?? true;
     final AudioOutputMode audioOutputMode =
         tvState?.audioOutputMode ?? AudioOutputMode.auto;
+    final AudioEnhancementMode audioEnhancementMode =
+        tvState?.audioEnhancementMode ?? AudioEnhancementMode.off;
     try {
       final dynamic platform = _player!.platform;
+      AndroidAudioCapabilities capabilities =
+          AndroidAudioCapabilities.unsupported;
+      String spdif = '';
       if (AppPlatform.isAndroid) {
-        final capabilities = await AudioCapabilityService.getCapabilities();
+        capabilities = await AudioCapabilityService.getCapabilities();
         // media_kit defaults to ao=opensles on Android, which is deprecated on
         // Android 11+ and often produces no audio on modern phones, Android TV,
         // and Bluetooth routes. Prefer Android's native AudioTrack with OpenSL ES fallback.
@@ -227,7 +275,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         await platform?.setProperty('mute', 'no');
         await platform?.setProperty('aid', 'auto');
         final bool useSoftware = _forceSoftwareDecoding || !hwDecodingEnabled;
-        final String spdif = PlayerEngineRouter.resolveMpvAudioSpdif(
+        spdif = PlayerEngineRouter.resolveMpvAudioSpdif(
           isAndroid: AppPlatform.isAndroid,
           outputMode: audioOutputMode,
           capabilities: capabilities,
@@ -251,6 +299,12 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           await platform?.setProperty('hwdec', 'auto-safe');
         }
       }
+      final String filters = PlayerEngineRouter.resolveMpvAudioFilters(
+        enhancementMode: audioEnhancementMode,
+        isPassthroughActive: spdif.isNotEmpty,
+        capabilities: capabilities,
+      );
+      await platform?.setProperty('af', filters);
       await platform?.setProperty(
         'user-agent',
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
@@ -2709,11 +2763,26 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     final currentAudioMode = context.select<TvStateProvider, AudioOutputMode>(
       (s) => s.audioOutputMode,
     );
+    final currentEnhanceMode = context
+        .select<TvStateProvider, AudioEnhancementMode>(
+          (s) => s.audioEnhancementMode,
+        );
+    final currentAudioCaps = context
+        .select<TvStateProvider, AndroidAudioCapabilities>(
+          (s) => s.audioCapabilities,
+        );
     final bool engineChanged =
         _lastMobileEngine != null && _lastMobileEngine != currentEngine;
     final bool audioModeChanged =
         _lastAudioOutputMode != null &&
         _lastAudioOutputMode != currentAudioMode;
+    final bool enhanceChanged =
+        _lastAudioEnhancementMode != null &&
+        _lastAudioEnhancementMode != currentEnhanceMode;
+    final bool routeChanged =
+        AppPlatform.isAndroid &&
+        _lastAudioRoute != null &&
+        _lastAudioRoute != currentAudioCaps.activeRoute;
     if ((engineChanged || audioModeChanged) && AppPlatform.isAndroid) {
       _lastMobileEngine = currentEngine;
       _lastAudioOutputMode = currentAudioMode;
@@ -2728,9 +2797,30 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           }
         });
       }
+    } else if (enhanceChanged || routeChanged) {
+      _lastAudioEnhancementMode = currentEnhanceMode;
+      _lastAudioRoute = currentAudioCaps.activeRoute;
+      if (widget.channel != null) {
+        final hwEnabled = context.read<TvStateProvider>().hardwareDecoding;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _applyLiveMpvAudioSettings(
+            outputMode: currentAudioMode,
+            enhancementMode: currentEnhanceMode,
+            capabilities: currentAudioCaps,
+            hwDecodingEnabled: hwEnabled,
+          );
+          if (routeChanged &&
+              currentAudioCaps.activeRoute != AudioOutputRoute.unknown) {
+            TvToast.show(context, currentAudioCaps.summaryLabel);
+          }
+        });
+      }
     }
     _lastMobileEngine ??= currentEngine;
     _lastAudioOutputMode ??= currentAudioMode;
+    _lastAudioEnhancementMode ??= currentEnhanceMode;
+    _lastAudioRoute ??= currentAudioCaps.activeRoute;
 
     if (AppPlatform.isAndroid &&
         !AppPlatform.isAndroidTV &&

@@ -4,6 +4,7 @@ import '../../providers/tv_state_provider.dart';
 import '../../services/app_platform.dart';
 import '../../services/app_update_service.dart';
 import '../../services/parental_lock_service.dart';
+import '../../services/player_engine_router.dart';
 import '../theme.dart';
 import '../widgets/tv_toast.dart';
 import 'playlist_manager_dialog.dart';
@@ -195,6 +196,15 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   _divider(),
                 ],
+                _buildTile(
+                  icon: Icons.graphic_eq_rounded,
+                  iconColor: Colors.lightBlueAccent,
+                  title: 'Audio Enhancement',
+                  subtitle:
+                      '${_audioEnhancementLabel(tvState.audioEnhancementMode)}${AppPlatform.isAndroid ? ' • ${PlayerEngineRouter.recommendedEnhancementHint(tvState.audioCapabilities)}' : ''}',
+                  onTap: () => _pickAudioEnhancementMode(context, tvState),
+                ),
+                _divider(),
                 _buildSwitchTile(
                   icon: Icons.developer_board_rounded,
                   iconColor: Colors.cyanAccent,
@@ -751,6 +761,49 @@ class SettingsScreen extends StatelessWidget {
         ),
       ],
       onSelected: tvState.setAudioOutputMode,
+    );
+  }
+
+  String _audioEnhancementLabel(AudioEnhancementMode mode) {
+    return switch (mode) {
+      AudioEnhancementMode.off => 'Original (Off)',
+      AudioEnhancementMode.dialogueBoost => 'Dialogue Boost',
+      AudioEnhancementMode.nightMode => 'Night Mode',
+      AudioEnhancementMode.richSpatial => 'Rich / Spatial',
+    };
+  }
+
+  void _pickAudioEnhancementMode(
+    BuildContext context,
+    TvStateProvider tvState,
+  ) {
+    _showOptionSheet<AudioEnhancementMode>(
+      context: context,
+      title: 'Audio Enhancement',
+      currentValue: tvState.audioEnhancementMode,
+      options: const [
+        (
+          AudioEnhancementMode.off,
+          'Original (Off)',
+          'Untouched stream audio (best for HDMI Dolby Atmos passthrough)',
+        ),
+        (
+          AudioEnhancementMode.dialogueBoost,
+          'Dialogue Boost',
+          'Enhances speech clarity and levels quiet voices on speakers or headphones',
+        ),
+        (
+          AudioEnhancementMode.nightMode,
+          'Night Mode',
+          'Smooth dynamic range compression to soften loud peaks and keep dialogue audible',
+        ),
+        (
+          AudioEnhancementMode.richSpatial,
+          'Rich / Spatial',
+          'Subtle warmth and stereo widening (auto-bypassed when native Atmos/Spatial Audio is active)',
+        ),
+      ],
+      onSelected: tvState.setAudioEnhancementMode,
     );
   }
 

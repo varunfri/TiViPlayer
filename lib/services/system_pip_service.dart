@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'audio_capability_service.dart';
 
 /// System-wide Picture-in-Picture (PiP) service.
 /// Interacts with Android's native PictureInPicture framework via MethodChannel
@@ -50,6 +51,12 @@ class SystemPipService {
           break;
         case 'nextChannel':
           _onNextChannel?.call();
+          break;
+        case 'onAudioCapabilitiesChanged':
+          final args = call.arguments;
+          if (args is Map<Object?, Object?>) {
+            AudioCapabilityService.handleNativeCapabilitiesUpdate(args);
+          }
           break;
       }
     });
