@@ -90,6 +90,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   StreamSubscription? _bufferSubscription;
   StreamSubscription? _logSubscription;
   bool _mpvConfigured = false;
+  String? _lastAppliedMpvSpdif;
+  String? _lastAppliedMpvChannels;
+  String? _lastAppliedMpvAf;
+  String? _lastAppliedMpvNormalizeDownmix;
 
   // Auto-retry & diagnostics state
   Timer? _autoRetryTimer;
@@ -115,10 +119,16 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   /// On mobile, hardware media volume (STREAM_MUSIC) controls loudness, so keep
   /// internal player gain at full (100 / 1.0) unless explicitly muted.
-  double _effectiveMpvVolume(double volume, bool isMuted) {
+  double _effectiveMpvVolume(
+    double volume,
+    bool isMuted, {
+    double enhancementScale = 1.0,
+  }) {
     if (isMuted) return 0.0;
-    if (AppPlatform.isMobile) return 100.0;
-    return (volume.clamp(0.0, 1.0)) * 100.0;
+    final base = AppPlatform.isMobile
+        ? 100.0
+        : (volume.clamp(0.0, 1.0)) * 100.0;
+    return (base * enhancementScale).clamp(0.0, 115.0);
   }
 
   double _effectiveExoVolume(double volume, bool isMuted) {
@@ -212,11 +222,21 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     }
   }
 
+  void _resetAppliedMpvAudioState() {
+    _lastAppliedMpvSpdif = null;
+    _lastAppliedMpvChannels = null;
+    _lastAppliedMpvAf = null;
+    _lastAppliedMpvNormalizeDownmix = null;
+  }
+
   Future<void> _applyLiveMpvAudioSettings({
     required AudioOutputMode outputMode,
     required AudioEnhancementMode enhancementMode,
     required AndroidAudioCapabilities capabilities,
     required bool hwDecodingEnabled,
+    required bool applyOutputMode,
+    required double volume,
+    required bool isMuted,
   }) async {
     if (_player == null || _useAndroidExoPlayer) return;
     try {
@@ -233,35 +253,76 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         capabilities: capabilities,
         isSoftwareFallback: useSoftware,
       );
+      final bool isPassthroughActive = spdif.isNotEmpty;
       final String filters = PlayerEngineRouter.resolveMpvAudioFilters(
         enhancementMode: enhancementMode,
-        isPassthroughActive: spdif.isNotEmpty,
+        isPassthroughActive: isPassthroughActive,
         capabilities: capabilities,
+        isAndroid: AppPlatform.isAndroid,
       );
-      if (AppPlatform.isAndroid) {
-        try {
-          await platform?.setProperty('audio-spdif', spdif);
-        } catch (e) {
-          debugPrint('[VideoPlayerWidget] audio-spdif update failed: $e');
+      final String normalizeDownmix =
+          PlayerEngineRouter.resolveMpvAudioNormalizeDownmix(
+            enhancementMode: enhancementMode,
+            isPassthroughActive: isPassthroughActive,
+          );
+      final double volumeScale =
+          PlayerEngineRouter.resolveMpvEnhancementVolumeScale(
+            enhancementMode: enhancementMode,
+            isAndroid: AppPlatform.isAndroid,
+            isPassthroughActive: isPassthroughActive,
+          );
+      if (AppPlatform.isAndroid && applyOutputMode) {
+        if (spdif != _lastAppliedMpvSpdif) {
+          try {
+            await platform?.setProperty('audio-spdif', spdif);
+            _lastAppliedMpvSpdif = spdif;
+          } catch (e) {
+            debugPrint('[VideoPlayerWidget] audio-spdif update failed: $e');
+          }
         }
-        try {
-          await platform?.setProperty('audio-channels', channels);
-        } catch (e) {
-          debugPrint('[VideoPlayerWidget] audio-channels update failed: $e');
+        if (channels != _lastAppliedMpvChannels) {
+          try {
+            await platform?.setProperty('audio-channels', channels);
+            _lastAppliedMpvChannels = channels;
+          } catch (e) {
+            debugPrint('[VideoPlayerWidget] audio-channels update failed: $e');
+          }
         }
       }
-      try {
-        await platform?.setProperty('af', filters);
-      } catch (e) {
-        debugPrint(
-          '[VideoPlayerWidget] af filter unsupported ("$filters"): $e',
-        );
+      if (normalizeDownmix != _lastAppliedMpvNormalizeDownmix) {
         try {
-          await platform?.setProperty('af', '');
-        } catch (_) {}
+          await platform?.setProperty(
+            'audio-normalize-downmix',
+            normalizeDownmix,
+          );
+          _lastAppliedMpvNormalizeDownmix = normalizeDownmix;
+        } catch (e) {
+          debugPrint(
+            '[VideoPlayerWidget] audio-normalize-downmix update failed: $e',
+          );
+        }
+      }
+      if (filters != (_lastAppliedMpvAf ?? '')) {
+        try {
+          await platform?.setProperty('af', filters);
+          _lastAppliedMpvAf = filters;
+        } catch (e) {
+          debugPrint(
+            '[VideoPlayerWidget] af filter unsupported ("$filters"): $e',
+          );
+          try {
+            await platform?.setProperty('af', '');
+            _lastAppliedMpvAf = '';
+          } catch (_) {}
+        }
+      }
+      if (AppPlatform.isAndroid) {
+        await _player?.setVolume(
+          _effectiveMpvVolume(volume, isMuted, enhancementScale: volumeScale),
+        );
       }
       debugPrint(
-        '[VideoPlayerWidget][mpv] liveAudio route=${capabilities.activeRoute.name} mode=${outputMode.name} spdif="$spdif" channels=$channels enhance=${enhancementMode.name} af="$filters"',
+        '[VideoPlayerWidget][mpv] liveAudio route=${capabilities.activeRoute.name} mode=${outputMode.name} spdif="$spdif" channels=$channels downmix=$normalizeDownmix enhance=${enhancementMode.name} scale=$volumeScale af="$filters"',
       );
     } catch (e) {
       debugPrint('[VideoPlayerWidget] Failed to update live mpv audio: $e');
@@ -305,6 +366,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         );
         await platform?.setProperty('audio-spdif', spdif);
         await platform?.setProperty('audio-channels', channels);
+        _lastAppliedMpvSpdif = spdif;
+        _lastAppliedMpvChannels = channels;
         debugPrint(
           '[VideoPlayerWidget][mpv] audioMode=${audioOutputMode.name} spdif="$spdif" channels=$channels caps=${capabilities.summaryLabel}',
         );
@@ -316,20 +379,44 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           await platform?.setProperty('hwdec', 'auto-safe');
         }
       }
-      final String filters = PlayerEngineRouter.resolveMpvAudioFilters(
-        enhancementMode: audioEnhancementMode,
-        isPassthroughActive: spdif.isNotEmpty,
-        capabilities: capabilities,
-      );
+      final bool isPassthroughActive = spdif.isNotEmpty;
+      final String normalizeDownmix =
+          PlayerEngineRouter.resolveMpvAudioNormalizeDownmix(
+            enhancementMode: audioEnhancementMode,
+            isPassthroughActive: isPassthroughActive,
+          );
       try {
-        await platform?.setProperty('af', filters);
+        await platform?.setProperty(
+          'audio-normalize-downmix',
+          normalizeDownmix,
+        );
+        _lastAppliedMpvNormalizeDownmix = normalizeDownmix;
       } catch (e) {
         debugPrint(
-          '[VideoPlayerWidget] af filter unsupported ("$filters"): $e',
+          '[VideoPlayerWidget] audio-normalize-downmix init failed: $e',
         );
+      }
+      final String filters = PlayerEngineRouter.resolveMpvAudioFilters(
+        enhancementMode: audioEnhancementMode,
+        isPassthroughActive: isPassthroughActive,
+        capabilities: capabilities,
+        isAndroid: AppPlatform.isAndroid,
+      );
+      if (filters.isNotEmpty || (_lastAppliedMpvAf ?? '').isNotEmpty) {
         try {
-          await platform?.setProperty('af', '');
-        } catch (_) {}
+          await platform?.setProperty('af', filters);
+          _lastAppliedMpvAf = filters;
+        } catch (e) {
+          debugPrint(
+            '[VideoPlayerWidget] af filter unsupported ("$filters"): $e',
+          );
+          try {
+            await platform?.setProperty('af', '');
+            _lastAppliedMpvAf = '';
+          } catch (_) {}
+        }
+      } else {
+        _lastAppliedMpvAf = '';
       }
       await platform?.setProperty(
         'user-agent',
@@ -352,6 +439,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     try {
       final tvState = context.read<TvStateProvider>();
       _mpvConfigured = false;
+      _resetAppliedMpvAudioState();
       _player = Player(
         configuration: PlayerConfiguration(
           bufferSize: tvState.bufferSizeBytes,
@@ -369,9 +457,18 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
       _logSubscription = _player!.stream.log.listen((log) {
         final prefix = log.prefix.toLowerCase();
-        if (prefix.contains('ao') ||
+        final level = log.level.toLowerCase();
+        if (level == 'error' ||
+            level == 'fatal' ||
+            prefix.contains('ao') ||
             prefix.contains('ad') ||
-            prefix.contains('audio')) {
+            prefix.contains('af') ||
+            prefix.contains('lavfi') ||
+            prefix.contains('audio') ||
+            prefix.contains('vo') ||
+            prefix.contains('vd') ||
+            prefix.contains('autoconvert') ||
+            prefix.contains('cplayer')) {
           debugPrint(
             '[VideoPlayerWidget][mpv:${log.prefix}][${log.level}] ${log.text}',
           );
@@ -1057,7 +1154,19 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                 play: widget.isPlaying,
               );
               await _player!.setVolume(
-                _effectiveMpvVolume(initialVolume, widget.isMuted),
+                _effectiveMpvVolume(
+                  initialVolume,
+                  widget.isMuted,
+                  enhancementScale:
+                      PlayerEngineRouter.resolveMpvEnhancementVolumeScale(
+                        enhancementMode:
+                            _lastAudioEnhancementMode ??
+                            AudioEnhancementMode.off,
+                        isAndroid: AppPlatform.isAndroid,
+                        isPassthroughActive:
+                            (_lastAppliedMpvSpdif ?? '').isNotEmpty,
+                      ),
+                ),
               );
               await _player!.setRate(initialPlaybackRate);
               final openDuration = _player!.state.duration;
@@ -1531,6 +1640,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _bufferSubscription = null;
     _logSubscription = null;
     _mpvConfigured = false;
+    _resetAppliedMpvAudioState();
     if (_player != null) {
       try {
         final provider = context.read<TvStateProvider>();
@@ -1570,6 +1680,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     _bufferSubscription = null;
     _logSubscription = null;
     _mpvConfigured = false;
+    _resetAppliedMpvAudioState();
     final playerToDispose = _player;
     _player = null;
     _videoController = null;
@@ -2957,7 +3068,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       _lastAudioEnhancementMode = currentEnhanceMode;
       _lastAudioRoute = currentAudioCaps.activeRoute;
       if (widget.channel != null) {
-        final hwEnabled = context.read<TvStateProvider>().hardwareDecoding;
+        final tvState = context.read<TvStateProvider>();
+        final hwEnabled = tvState.hardwareDecoding;
+        final currentVolume = tvState.volume;
+        final currentMuted = widget.isMuted;
+        final shouldApplyOutputMode = audioModeChanged || routeChanged;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           if (!_useAndroidExoPlayer && _player != null) {
@@ -2966,6 +3081,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
               enhancementMode: currentEnhanceMode,
               capabilities: currentAudioCaps,
               hwDecodingEnabled: hwEnabled,
+              applyOutputMode: shouldApplyOutputMode,
+              volume: currentVolume,
+              isMuted: currentMuted,
             );
           }
           if (routeChanged &&

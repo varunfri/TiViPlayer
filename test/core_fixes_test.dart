@@ -358,12 +358,14 @@ void main() {
           'auto-safe',
         );
 
-        // Filters bypass during passthrough and richSpatial bypasses active Atmos.
+        // Filters bypass during passthrough, richSpatial bypasses active Atmos,
+        // and Android libmpv (v1.1.7) NEVER receives unsupported lavfi filters.
         expect(
           PlayerEngineRouter.resolveMpvAudioFilters(
             enhancementMode: AudioEnhancementMode.dialogueBoost,
             isPassthroughActive: true,
             capabilities: speakerCaps,
+            isAndroid: false,
           ),
           '',
         );
@@ -372,22 +374,25 @@ void main() {
             enhancementMode: AudioEnhancementMode.dialogueBoost,
             isPassthroughActive: false,
             capabilities: speakerCaps,
+            isAndroid: false,
           ),
-          contains('dynaudnorm'),
+          contains('dynaudnorm=f=150:g=5'),
         );
         expect(
           PlayerEngineRouter.resolveMpvAudioFilters(
             enhancementMode: AudioEnhancementMode.nightMode,
             isPassthroughActive: false,
             capabilities: speakerCaps,
+            isAndroid: false,
           ),
-          contains('dynaudnorm'),
+          contains('dynaudnorm=f=150:g=5'),
         );
         expect(
           PlayerEngineRouter.resolveMpvAudioFilters(
             enhancementMode: AudioEnhancementMode.richSpatial,
             isPassthroughActive: false,
             capabilities: btSpatialCaps,
+            isAndroid: false,
           ),
           '',
         );
@@ -396,8 +401,69 @@ void main() {
             enhancementMode: AudioEnhancementMode.richSpatial,
             isPassthroughActive: false,
             capabilities: speakerCaps,
+            isAndroid: false,
           ),
           contains('extrastereo'),
+        );
+
+        // Android guard: zero lavfi filters for any preset
+        for (final mode in AudioEnhancementMode.values) {
+          expect(
+            PlayerEngineRouter.resolveMpvAudioFilters(
+              enhancementMode: mode,
+              isPassthroughActive: false,
+              capabilities: speakerCaps,
+              isAndroid: true,
+            ),
+            '',
+          );
+        }
+
+        // Native downmix normalization & Android safe leveling
+        expect(
+          PlayerEngineRouter.resolveMpvAudioNormalizeDownmix(
+            enhancementMode: AudioEnhancementMode.dialogueBoost,
+            isPassthroughActive: false,
+          ),
+          'yes',
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvAudioNormalizeDownmix(
+            enhancementMode: AudioEnhancementMode.nightMode,
+            isPassthroughActive: false,
+          ),
+          'yes',
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvAudioNormalizeDownmix(
+            enhancementMode: AudioEnhancementMode.nightMode,
+            isPassthroughActive: true,
+          ),
+          'no',
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvEnhancementVolumeScale(
+            enhancementMode: AudioEnhancementMode.dialogueBoost,
+            isAndroid: true,
+            isPassthroughActive: false,
+          ),
+          1.12,
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvEnhancementVolumeScale(
+            enhancementMode: AudioEnhancementMode.nightMode,
+            isAndroid: true,
+            isPassthroughActive: false,
+          ),
+          0.85,
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvEnhancementVolumeScale(
+            enhancementMode: AudioEnhancementMode.dialogueBoost,
+            isAndroid: false,
+            isPassthroughActive: false,
+          ),
+          1.0,
         );
       },
     );

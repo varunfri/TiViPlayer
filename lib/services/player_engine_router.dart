@@ -91,27 +91,63 @@ class PlayerEngineRouter {
   }
 
   /// Resolves libmpv's `af` audio filter chain for cross-platform audio enhancement.
-  /// Automatically bypasses filtering during raw bitstream passthrough, and bypasses
-  /// [AudioEnhancementMode.richSpatial] when native Atmos / Spatializer is already active.
+  /// Automatically bypasses filtering during raw bitstream passthrough, bypasses
+  /// [AudioEnhancementMode.richSpatial] when native Atmos / Spatializer is already active,
+  /// and returns `''` on Android because `media_kit_libs_android_video` (libmpv v1.1.7)
+  /// builds FFmpeg with `--disable-filters` (only `overlay` and `equalizer`, no
+  /// `highpass`, `dynaudnorm`, `extrastereo`, or `aresample`).
   static String resolveMpvAudioFilters({
     required AudioEnhancementMode enhancementMode,
     required bool isPassthroughActive,
     required AndroidAudioCapabilities capabilities,
+    bool isAndroid = false,
   }) {
-    if (isPassthroughActive || enhancementMode == AudioEnhancementMode.off) {
+    if (isAndroid ||
+        isPassthroughActive ||
+        enhancementMode == AudioEnhancementMode.off) {
       return '';
     }
     switch (enhancementMode) {
       case AudioEnhancementMode.off:
         return '';
       case AudioEnhancementMode.dialogueBoost:
-        return 'lavfi=[highpass=f=80,equalizer=f=2200:t=q:w=1.2:g=4,equalizer=f=4500:t=q:w=1.5:g=2,dynaudnorm=f=150:g=11:p=0.92]';
+        return 'lavfi=[highpass=f=80,equalizer=f=2200:t=q:w=1.2:g=4,equalizer=f=4500:t=q:w=1.5:g=2,dynaudnorm=f=150:g=5:p=0.92]';
       case AudioEnhancementMode.nightMode:
-        return 'lavfi=[dynaudnorm=f=200:g=15:m=8:p=0.88:r=0.9]';
+        return 'lavfi=[dynaudnorm=f=150:g=5:m=6:p=0.90:r=0.9]';
       case AudioEnhancementMode.richSpatial:
         if (capabilities.supportsDolbyAtmos) return '';
         return 'lavfi=[equalizer=f=90:t=q:w=1.0:g=3,equalizer=f=8000:t=q:w=1.0:g=2.5,extrastereo=m=1.25]';
     }
+  }
+
+  /// Resolves libmpv's native `audio-normalize-downmix` property (`yes`/`no`).
+  /// Safe on all platforms including Android (uses libswresample, zero lavfi).
+  static String resolveMpvAudioNormalizeDownmix({
+    required AudioEnhancementMode enhancementMode,
+    required bool isPassthroughActive,
+  }) {
+    if (isPassthroughActive) return 'no';
+    return switch (enhancementMode) {
+      AudioEnhancementMode.dialogueBoost ||
+      AudioEnhancementMode.nightMode => 'yes',
+      AudioEnhancementMode.off || AudioEnhancementMode.richSpatial => 'no',
+    };
+  }
+
+  /// Safe gain multiplier applied on Android libmpv (where lavfi DSP filters are
+  /// unavailable in the bundled binary) so Dialogue Boost and Night Mode have an
+  /// immediate, zero-latency audible effect without touching video or `af`.
+  static double resolveMpvEnhancementVolumeScale({
+    required AudioEnhancementMode enhancementMode,
+    required bool isAndroid,
+    required bool isPassthroughActive,
+  }) {
+    if (!isAndroid || isPassthroughActive) return 1.0;
+    return switch (enhancementMode) {
+      AudioEnhancementMode.dialogueBoost => 1.12,
+      AudioEnhancementMode.nightMode => 0.85,
+      AudioEnhancementMode.off || AudioEnhancementMode.richSpatial => 1.0,
+    };
   }
 
   /// Suggests the best enhancement preset for the currently active route.
