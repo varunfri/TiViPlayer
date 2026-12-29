@@ -609,7 +609,7 @@ class MainActivity : FlutterFragmentActivity() {
                     try {
                         val spatializer = manager.spatializer
                         spatializerAvailable =
-                            spatializer.immersiveAudioLevel != Spatializer.IMMERSIVE_AUDIO_LEVEL_NONE
+                            spatializer.immersiveAudioLevel != Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE
                         spatializerEnabled = spatializer.isEnabled
                     } catch (_: Exception) {}
                 }
