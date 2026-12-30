@@ -185,8 +185,9 @@ class PlayerEngineRouter {
         lower.contains('12be');
   }
 
-  /// Detects libmpv log lines indicating the video decoder, HW uploader, or
-  /// filter/output chain failed (often while audio continues playing silently).
+  /// Detects unambiguous fatal libmpv video decoder / HW uploader / chain errors.
+  /// Intentionally ignores warnings and isolated single-frame decode hiccups so
+  /// live streams and seeks never trigger unnecessary engine switching.
   static bool isVideoDecoderFailureLog({
     required String prefix,
     required String level,
@@ -195,6 +196,8 @@ class PlayerEngineRouter {
     final p = prefix.toLowerCase();
     final lvl = level.toLowerCase();
     final t = text.toLowerCase();
+
+    if (lvl != 'error' && lvl != 'fatal') return false;
 
     final isVideoComponent =
         p.contains('vd') ||
@@ -206,19 +209,13 @@ class PlayerEngineRouter {
         p.contains('cplayer');
     if (!isVideoComponent) return false;
 
-    if (lvl != 'error' && lvl != 'fatal' && lvl != 'warn') return false;
-
     return t.contains('failed to create hw uploader') ||
         t.contains('cannot convert decoder/filter output') ||
         t.contains('could not initialize video chain') ||
-        t.contains('hardware decoding failed') ||
-        t.contains('could not open codec') ||
-        t.contains('error while decoding frame') ||
-        t.contains('unsupported pixel format') ||
         t.contains("can't find video conversion") ||
         t.contains('failed to initialize decoder') ||
         t.contains('no video decoder') ||
-        t.contains('mediacodec') && (t.contains('fail') || t.contains('error'));
+        (t.contains('could not open codec') && !t.contains('audio'));
   }
 
   /// Picks the next automatic Android engine/decoder fallback so unsupported

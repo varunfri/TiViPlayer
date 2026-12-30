@@ -112,12 +112,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   }
 
   void _onPipChanged(bool inPip) {
-    if (inPip && mounted) {
+    if (!mounted) return;
+    if (inPip) {
       _flushPlaybackPosition();
       if (_showDesktopSettingsOverlay) {
         setState(() => _showDesktopSettingsOverlay = false);
       }
-      _autoPipForNav = false;
       if (AppPlatform.isHandheldMobile) {
         SystemChrome.setPreferredOrientations([
           DeviceOrientation.portraitUp,
@@ -131,6 +131,16 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         context,
         rootNavigator: true,
       ).popUntil((route) => route.isFirst);
+    } else {
+      final tvState = context.read<TvStateProvider>();
+      if (AppPlatform.isHandheldMobile &&
+          tvState.activePlayingChannel != null &&
+          tvState.isEpgOverlayVisible &&
+          _mobileNavIndex != 1 &&
+          !tvState.isPipMode) {
+        _autoPipForNav = true;
+        tvState.setPipMode(true);
+      }
     }
   }
 
@@ -1038,18 +1048,11 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       return DesktopPipView(playerWidget: playerWidget);
     }
 
-    // When system-wide PiP is active, render only the clean video stream
-    // filling 100% of the native Android PiP floating window
-    if (tvState.isSystemPip) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: SizedBox.expand(child: playerWidget),
-      );
-    }
-
     final currentChannelId = tvState.activePlayingChannel?.id;
     final currentGroupId = tvState.selectedGroup?.id;
-    if (currentChannelId != null && currentChannelId != _lastPlayedChannelId) {
+    if (!tvState.isSystemPip &&
+        currentChannelId != null &&
+        currentChannelId != _lastPlayedChannelId) {
       _lastPlayedChannelId = currentChannelId;
       _hasPlayerError = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1063,7 +1066,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         }
       });
     }
-    if (currentGroupId != null && currentGroupId != _lastSelectedGroupId) {
+    if (!tvState.isSystemPip &&
+        currentGroupId != null &&
+        currentGroupId != _lastSelectedGroupId) {
       _lastSelectedGroupId = currentGroupId;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -1091,11 +1096,14 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         child: FocusTraversalGroup(
           policy: ReadingOrderTraversalPolicy(),
           child: Scaffold(
-            backgroundColor: TvTheme.background,
-            body:
-                (isMobile &&
-                    (orientation == Orientation.portrait ||
-                        tvState.isEpgOverlayVisible))
+            backgroundColor: tvState.isSystemPip
+                ? Colors.black
+                : TvTheme.background,
+            body: tvState.isSystemPip
+                ? SizedBox.expand(child: playerWidget)
+                : (isMobile &&
+                      (orientation == Orientation.portrait ||
+                          tvState.isEpgOverlayVisible))
                 ? _buildMobilePortraitBody(context, tvState, playerWidget)
                 : _buildWidescreenBody(
                     context,
@@ -1581,7 +1589,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
               size: 20,
               color: TvTheme.primaryAccent,
             ),
-            label: 'Channels',
+            label: 'Player',
           ),
           NavigationDestination(
             icon: Icon(Icons.grid_view_outlined, size: 20),

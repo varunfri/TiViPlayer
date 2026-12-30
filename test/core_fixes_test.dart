@@ -10,6 +10,7 @@ import 'package:tv_player_app/services/app_update_service.dart';
 import 'package:tv_player_app/services/audio_capability_service.dart';
 import 'package:tv_player_app/services/database_service.dart';
 import 'package:tv_player_app/services/http_overrides.dart';
+import 'package:tv_player_app/services/media_notification_service.dart';
 import 'package:tv_player_app/services/playback_classifier.dart';
 import 'package:tv_player_app/services/player_engine_router.dart';
 import 'package:tv_player_app/ui/widgets/epg_grid_view.dart';
@@ -186,6 +187,30 @@ void main() {
             prefix: 'ao/audiotrack',
             level: 'error',
             text: 'Failed to create HW uploader',
+          ),
+          isFalse,
+        );
+        expect(
+          PlayerEngineRouter.isVideoDecoderFailureLog(
+            prefix: 'vd',
+            level: 'warn',
+            text: 'Error while decoding frame',
+          ),
+          isFalse,
+        );
+        expect(
+          PlayerEngineRouter.isVideoDecoderFailureLog(
+            prefix: 'vd',
+            level: 'error',
+            text: 'Error while decoding frame',
+          ),
+          isFalse,
+        );
+        expect(
+          PlayerEngineRouter.isVideoDecoderFailureLog(
+            prefix: 'ffmpeg/audio',
+            level: 'error',
+            text: 'Could not open codec',
           ),
           isFalse,
         );
@@ -1059,6 +1084,37 @@ void main() {
         );
 
         tvState.dispose();
+      },
+    );
+  });
+
+  group('MediaNotificationService', () {
+    test(
+      'dispatches transport notification actions to registered callbacks',
+      () async {
+        final calls = <String>[];
+        await MediaNotificationService.instance.initialize(
+          onRewind5: () => calls.add('rewind5'),
+          onTogglePlayPause: () => calls.add('playPause'),
+          onForward5: () => calls.add('forward5'),
+          onStop: () => calls.add('stop'),
+        );
+
+        MediaNotificationService.instance.handleActionId(
+          MediaNotificationService.actionRewind5,
+        );
+        MediaNotificationService.instance.handleActionId(
+          MediaNotificationService.actionPlayPause,
+        );
+        MediaNotificationService.instance.handleActionId(
+          MediaNotificationService.actionForward5,
+        );
+        MediaNotificationService.instance.handleActionId(
+          MediaNotificationService.actionStop,
+        );
+        MediaNotificationService.instance.handleActionId('unknown');
+
+        expect(calls, ['rewind5', 'playPause', 'forward5', 'stop']);
       },
     );
   });

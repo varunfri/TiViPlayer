@@ -15,6 +15,7 @@ import 'package:media_kit/media_kit.dart' hide Playlist;
 import '../services/stream_recording_service.dart';
 import '../services/recording_scheduler.dart';
 import '../services/system_pip_service.dart';
+import '../services/media_notification_service.dart';
 import '../services/epg_parser.dart';
 import '../services/screen_wake_service.dart';
 import '../services/desktop_pip_service.dart';
@@ -91,6 +92,7 @@ class TvStateProvider extends ChangeNotifier {
   bool _isPlaying = false;
   bool _isPipMode = false;
   bool _isSystemPip = false;
+  bool _hadInAppPipBeforeSystemPip = false;
   bool _isDesktopPip = false;
   Player? _activePlayer;
   int _bufferSizeBytes = 32 * 1024 * 1024;
@@ -1210,8 +1212,13 @@ class TvStateProvider extends ChangeNotifier {
         onPipChanged: (inPip) {
           _isSystemPip = inPip;
           if (inPip) {
+            _hadInAppPipBeforeSystemPip = _isPipMode;
             _isPipMode = false;
           } else {
+            if (_hadInAppPipBeforeSystemPip && _activePlayingChannel != null) {
+              _isPipMode = true;
+            }
+            _hadInAppPipBeforeSystemPip = false;
             _updateNativePipAutoEnter();
           }
           notifyListeners();
@@ -1228,6 +1235,12 @@ class TvStateProvider extends ChangeNotifier {
         onForward5: () {
           seekRelative(const Duration(seconds: 5));
         },
+      );
+      await MediaNotificationService.instance.initialize(
+        onTogglePlayPause: togglePlayPause,
+        onRewind5: () => seekRelative(const Duration(seconds: -5)),
+        onForward5: () => seekRelative(const Duration(seconds: 5)),
+        onStop: stopPlayback,
       );
       await RecordingScheduler.instance.initialize();
       _persistedSettings = await _db.getAllSettings();
@@ -2234,6 +2247,7 @@ class TvStateProvider extends ChangeNotifier {
     _isPlaying = true;
     _loadEpgForSelectedChannel();
     _updateNativePipAutoEnter();
+    _syncMediaNotification();
     if (saveState) {
       _saveCurrentPlaybackState();
       _recordMediaHistory(channel, incrementPlayCount: true);
@@ -2362,6 +2376,7 @@ class TvStateProvider extends ChangeNotifier {
     }
     _isPlaying = !_isPlaying;
     _updateNativePipAutoEnter();
+    _syncMediaNotification();
     notifyListeners();
   }
 
@@ -2405,15 +2420,32 @@ class TvStateProvider extends ChangeNotifier {
     }
   }
 
+  void _syncMediaNotification() {
+    final ch = _activePlayingChannel;
+    if (ch == null) {
+      MediaNotificationService.instance.cancel().ignore();
+      return;
+    }
+    final subtitle =
+        _currentProgram?.title ??
+        ch.groupName ??
+        (isVodStream ? 'VOD Playback' : 'Live TV');
+    MediaNotificationService.instance
+        .showOrUpdate(title: ch.name, subtitle: subtitle, isPlaying: _isPlaying)
+        .ignore();
+  }
+
   void stopPlayback() {
     _isPlaying = false;
     _updateNativePipAutoEnter();
+    MediaNotificationService.instance.cancel().ignore();
     notifyListeners();
   }
 
   void resumePlayback() {
     _isPlaying = true;
     _updateNativePipAutoEnter();
+    _syncMediaNotification();
     notifyListeners();
   }
 

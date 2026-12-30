@@ -112,6 +112,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   bool _triedMpvSoftware = false;
   bool _triedAndroidExoPlayer = false;
   bool _isSwitchingFallback = false;
+  Timer? _videoHealthTimer;
+  int _streamGeneration = 0;
+  int _androidControllerGeneration = 0;
 
   bool get _useAndroidExoPlayer =>
       _forceAndroidExoPlayer ||
@@ -177,9 +180,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   }
 
   void _onAndroidControllerUpdate() {
-    if (!mounted || _androidController == null) return;
+    if (!mounted ||
+        _androidController == null ||
+        _androidControllerGeneration != _streamGeneration) {
+      return;
+    }
     final val = _androidController!.value;
     if (val.hasError) {
+      _cancelVideoHealthWatchdog();
       final err = val.errorDescription ?? 'Android ExoPlayer playback failure';
       debugPrint('[VideoPlayerWidget] Android ExoPlayer error: $err');
       if (AppPlatform.isMacOS &&
@@ -216,19 +224,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         });
       }
       if (val.isInitialized) {
-        final currentUrl = widget.channel?.streamUrl;
-        if (AppPlatform.isAndroid &&
-            currentUrl != null &&
-            widget.isPlaying &&
-            val.position >= const Duration(seconds: 3) &&
-            (val.size.width <= 0 || val.size.height <= 0)) {
-          if (_triggerAndroidFallback(
-            currentUrl,
-            reason:
-                'ExoPlayer audio advancing (${val.position.inSeconds}s) with zero video size',
-          )) {
-            return;
-          }
+        if (val.size.width > 0 && val.size.height > 0) {
+          _cancelVideoHealthWatchdog();
         }
         final tvState = context.read<TvStateProvider>();
         Duration buf = Duration.zero;
@@ -477,7 +474,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         ),
       );
 
-      _logSubscription = _player!.stream.log.listen((log) {
+      final playerRef = _player!;
+      _logSubscription = playerRef.stream.log.listen((log) {
+        if (!mounted || _player != playerRef) return;
         final prefix = log.prefix.toLowerCase();
         final level = log.level.toLowerCase();
         if (level == 'error' ||
@@ -497,7 +496,6 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         }
         final currentUrl = widget.channel?.streamUrl;
         if (AppPlatform.isAndroid &&
-            mounted &&
             currentUrl != null &&
             !_isSwitchingFallback &&
             PlayerEngineRouter.isVideoDecoderFailureLog(
@@ -513,22 +511,22 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       });
 
       try {
-        _player?.setVolume(
+        playerRef.setVolume(
           _effectiveMpvVolume(tvState.volume, tvState.isMuted),
         );
-        _player?.setRate(tvState.playbackRate);
-        tvState.registerPlayer(_player);
+        playerRef.setRate(tvState.playbackRate);
+        tvState.registerPlayer(playerRef);
         tvState.registerSeekCallback((target) async {
           await _player?.seek(target);
         });
       } catch (_) {}
 
-      _bufferingSubscription = _player!.stream.buffering.listen((isBuffering) {
-        if (!mounted) return;
+      _bufferingSubscription = playerRef.stream.buffering.listen((isBuffering) {
+        if (!mounted || _player != playerRef) return;
         if (isBuffering) {
           _bufferingDebounceTimer?.cancel();
           _bufferingDebounceTimer = Timer(const Duration(milliseconds: 400), () {
-            if (mounted && (_player?.state.buffering ?? false)) {
+            if (mounted && _player == playerRef && playerRef.state.buffering) {
               setState(() {
                 _isBuffering = true;
               });
@@ -554,8 +552,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         }
       });
 
-      _playingSubscription = _player!.stream.playing.listen((isPlaying) {
-        if (!mounted) return;
+      _playingSubscription = playerRef.stream.playing.listen((isPlaying) {
+        if (!mounted || _player != playerRef) return;
         if (isPlaying && _isBuffering) {
           _bufferingDebounceTimer?.cancel();
           _bufferingWatchdogTimer?.cancel();
@@ -565,35 +563,35 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         }
       });
 
-      _durationSubscription = _player!.stream.duration.listen((dur) {
-        if (!mounted) return;
+      _durationSubscription = playerRef.stream.duration.listen((dur) {
+        if (!mounted || _player != playerRef) return;
         final tvState = context.read<TvStateProvider>();
         if (_pendingResumePosition != null &&
             dur > const Duration(seconds: 15) &&
             _pendingResumePosition! < dur - const Duration(seconds: 10)) {
           final target = _pendingResumePosition!;
           _pendingResumePosition = null;
-          _player?.seek(target);
+          playerRef.seek(target);
         }
         tvState.updatePlaybackProgress(
-          position: _player?.state.position ?? Duration.zero,
+          position: playerRef.state.position,
           duration: dur,
-          buffer: _player?.state.buffer,
+          buffer: playerRef.state.buffer,
         );
       });
 
-      _bufferSubscription = _player!.stream.buffer.listen((buf) {
-        if (!mounted) return;
+      _bufferSubscription = playerRef.stream.buffer.listen((buf) {
+        if (!mounted || _player != playerRef) return;
         final tvState = context.read<TvStateProvider>();
         tvState.updatePlaybackProgress(
-          position: _player?.state.position ?? Duration.zero,
-          duration: _player?.state.duration ?? Duration.zero,
+          position: playerRef.state.position,
+          duration: playerRef.state.duration,
           buffer: buf,
         );
       });
 
-      _positionSubscription = _player!.stream.position.listen((pos) {
-        if (!mounted) return;
+      _positionSubscription = playerRef.stream.position.listen((pos) {
+        if (!mounted || _player != playerRef) return;
         if (pos > Duration.zero && _isBuffering) {
           _bufferingDebounceTimer?.cancel();
           _bufferingWatchdogTimer?.cancel();
@@ -601,33 +599,21 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
             _isBuffering = false;
           });
         }
-        final currentUrl = widget.channel?.streamUrl;
-        final w = _player?.state.width ?? 0;
-        final h = _player?.state.height ?? 0;
-        if (AppPlatform.isAndroid &&
-            currentUrl != null &&
-            widget.isPlaying &&
-            !_isSwitchingFallback &&
-            pos >= const Duration(seconds: 3) &&
-            (w <= 0 || h <= 0)) {
-          if (_triggerAndroidFallback(
-            currentUrl,
-            reason:
-                'mpv audio advancing (${pos.inSeconds}s) with zero video frames (${w}x$h)',
-          )) {
-            return;
-          }
+        final w = playerRef.state.width ?? 0;
+        final h = playerRef.state.height ?? 0;
+        if (w > 0 && h > 0) {
+          _cancelVideoHealthWatchdog();
         }
         final tvState = context.read<TvStateProvider>();
         tvState.updatePlaybackProgress(
           position: pos,
-          duration: _player?.state.duration ?? Duration.zero,
-          buffer: _player?.state.buffer,
+          duration: playerRef.state.duration,
+          buffer: playerRef.state.buffer,
         );
       });
 
-      _errorSubscription = _player!.stream.error.listen((error) {
-        if (!mounted || _errorMessage != null) return;
+      _errorSubscription = playerRef.stream.error.listen((error) {
+        if (!mounted || _player != playerRef || _errorMessage != null) return;
         debugPrint('[VideoPlayerWidget] stream.error: $error');
 
         // Ignore transient browser DOM play interruptions on Web
@@ -741,6 +727,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       }
       // 2. Dynamic Play / Stop reactive handler
       if (widget.isPlaying != oldWidget.isPlaying) {
+        if (!widget.isPlaying) _cancelVideoHealthWatchdog();
         ScreenWakeService.keepScreenOn(widget.isPlaying);
         if (_isUsingWebPlayer && _webViewController != null) {
           _webViewController!.runJavaScript('''
@@ -775,7 +762,57 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     }
   }
 
+  void _cancelVideoHealthWatchdog() {
+    _videoHealthTimer?.cancel();
+    _videoHealthTimer = null;
+  }
+
+  /// Starts a single wall-clock 8s check after a player finishes opening.
+  /// Only triggers fallback when audio/playback has genuinely advanced >= 2s
+  /// while video dimensions remain 0x0 (prevents false swaps on resumed VODs).
+  void _startVideoHealthWatchdog(String streamUrl, int generation) {
+    _cancelVideoHealthWatchdog();
+    if (!AppPlatform.isAndroid || !widget.isPlaying || _isSwitchingFallback) {
+      return;
+    }
+    final startPos = _currentLivePosition() ?? Duration.zero;
+    _videoHealthTimer = Timer(const Duration(seconds: 8), () {
+      if (!mounted ||
+          generation != _streamGeneration ||
+          widget.channel?.streamUrl != streamUrl ||
+          !widget.isPlaying ||
+          _isSwitchingFallback ||
+          !_isInitialized ||
+          _isBuffering) {
+        return;
+      }
+      final currentPos = _currentLivePosition() ?? Duration.zero;
+      if (currentPos - startPos < const Duration(seconds: 2)) {
+        return;
+      }
+      if (_useAndroidExoPlayer) {
+        final sz = _androidController?.value.size ?? Size.zero;
+        if (sz.width > 0 && sz.height > 0) return;
+        _triggerAndroidFallback(
+          streamUrl,
+          reason:
+              'ExoPlayer audio advancing (${currentPos.inSeconds}s) for 8s with zero video size',
+        );
+      } else {
+        final w = _player?.state.width ?? 0;
+        final h = _player?.state.height ?? 0;
+        if (w > 0 && h > 0) return;
+        _triggerAndroidFallback(
+          streamUrl,
+          reason:
+              'mpv audio advancing (${currentPos.inSeconds}s) for 8s with zero video frames (${w}x$h)',
+        );
+      }
+    });
+  }
+
   void _resetFallbackFlags() {
+    _cancelVideoHealthWatchdog();
     _fallbackToLibmpvSoftware = false;
     _forceSoftwareDecoding = false;
     _forceAndroidExoPlayer = false;
@@ -805,6 +842,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     );
     if (next == AndroidPlaybackFallback.none) return false;
 
+    _cancelVideoHealthWatchdog();
     final livePos = _currentLivePosition();
     final liveDur = currentlyUsingExo
         ? _androidController?.value.duration
@@ -868,6 +906,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     Duration? overrideResumePosition,
     bool awaitEngineDisposal = false,
   }) async {
+    final int generation = ++_streamGeneration;
+    _cancelVideoHealthWatchdog();
     if (!preserveFallbackFlags) {
       _resetFallbackFlags();
     }
@@ -895,7 +935,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         );
       } catch (_) {}
     }
-    if (!mounted) return;
+    if (!mounted || generation != _streamGeneration) return;
     if (_useAndroidExoPlayer) {
       // Dispose inactive libmpv engine before initializing ExoPlayer to prevent TV memory leaks.
       if (awaitEngineDisposal) {
@@ -1170,6 +1210,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
               httpHeaders: requestHeaders,
             );
             _androidController = controller;
+            _androidControllerGeneration = generation;
             controller.addListener(_onAndroidControllerUpdate);
 
             try {
@@ -1222,13 +1263,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           throw lastError ?? Exception('Failed to initialize playback');
         }
 
-        if (mounted) {
+        if (mounted && generation == _streamGeneration) {
           setState(() {
             _isInitializing = false;
             _isInitialized = true;
             _retryCount = 0;
           });
           ScreenWakeService.keepScreenOn(widget.isPlaying);
+          _startVideoHealthWatchdog(streamUrl, generation);
         }
       } else {
         // media_kit (libmpv) Engine: Desktop & Android (Auto / LibMPV)
@@ -1326,13 +1368,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           throw lastError ?? Exception('Desktop playback engine failed');
         }
 
-        if (mounted) {
+        if (mounted && generation == _streamGeneration) {
           setState(() {
             _isInitializing = false;
             _isInitialized = true;
             _retryCount = 0;
           });
           ScreenWakeService.keepScreenOn(widget.isPlaying);
+          _startVideoHealthWatchdog(streamUrl, generation);
         }
       }
     } catch (e) {
@@ -1345,7 +1388,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         await _initInAppWebPlayer(widget.channel!.inAppWebPlayerUrl!);
         return;
       }
-      if (mounted) {
+      if (mounted && generation == _streamGeneration) {
         // Cold-start seamless recovery: for proxies warming up, silently retry up to 2 times
         // keeping the loading spinner active before splashing an error screen
         if (_retryCount < 2 &&
@@ -1353,8 +1396,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
             !streamUrl.contains('/mpd/')) {
           _retryCount++;
           await Future.delayed(const Duration(milliseconds: 1200));
-          if (mounted && widget.channel?.streamUrl == streamUrl) {
-            _openStream(streamUrl);
+          if (mounted &&
+              generation == _streamGeneration &&
+              widget.channel?.streamUrl == streamUrl) {
+            _openStream(streamUrl, preserveFallbackFlags: true);
           }
           return;
         }
@@ -1399,7 +1444,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         _isAutoRetrying = false;
         _retryCount++;
         if (widget.channel != null) {
-          _openStream(widget.channel!.streamUrl);
+          _openStream(widget.channel!.streamUrl, preserveFallbackFlags: true);
         }
       } else {
         setState(() {
@@ -1670,6 +1715,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   void _disposeAndroidPlayer() {
     _disposeWebPlayer();
+    _cancelVideoHealthWatchdog();
     _bufferingDebounceTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
     try {
@@ -1689,6 +1735,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   Future<void> _disposeAndroidPlayerAsync() async {
     _disposeWebPlayer();
+    _cancelVideoHealthWatchdog();
     _bufferingDebounceTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
     try {
@@ -1712,6 +1759,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   }
 
   Future<void> _stopNativePlayback() async {
+    _cancelVideoHealthWatchdog();
     _bufferingDebounceTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
     if (_useAndroidExoPlayer) {
@@ -1737,6 +1785,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   void _disposePlayer() {
     _disposeWebPlayer();
+    _cancelVideoHealthWatchdog();
     _bufferingDebounceTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
     _bufferingSubscription?.cancel();
@@ -1777,6 +1826,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   Future<void> _disposePlayerAsync() async {
     _disposeWebPlayer();
+    _cancelVideoHealthWatchdog();
     _bufferingDebounceTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
     _bufferingSubscription?.cancel();
@@ -3110,6 +3160,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                   controller: _videoController!,
                   fit: fit,
                   controls: NoVideoControls,
+                  pauseUponEnteringBackgroundMode: false,
+                  resumeUponEnteringForegroundMode: false,
                 ),
               ),
             )
@@ -3117,6 +3169,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
               controller: _videoController!,
               fit: fit,
               controls: NoVideoControls,
+              pauseUponEnteringBackgroundMode: false,
+              resumeUponEnteringForegroundMode: false,
             );
     }
   }
