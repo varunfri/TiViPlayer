@@ -1094,27 +1094,57 @@ void main() {
       () async {
         final calls = <String>[];
         await MediaNotificationService.instance.initialize(
+          onPlay: () => calls.add('play'),
+          onPause: () => calls.add('pause'),
           onRewind5: () => calls.add('rewind5'),
           onTogglePlayPause: () => calls.add('playPause'),
           onForward5: () => calls.add('forward5'),
+          onSeekTo: (target) => calls.add('seek:${target.inSeconds}'),
           onStop: () => calls.add('stop'),
         );
 
         MediaNotificationService.instance.handleActionId(
+          MediaNotificationService.actionPlay,
+        );
+        MediaNotificationService.instance.handleActionId(
+          MediaNotificationService.actionPause,
+        );
+        MediaNotificationService.instance.handleActionId(
           MediaNotificationService.actionRewind5,
         );
+        MediaNotificationService.instance.handleActionId('rewind5');
         MediaNotificationService.instance.handleActionId(
           MediaNotificationService.actionPlayPause,
         );
         MediaNotificationService.instance.handleActionId(
           MediaNotificationService.actionForward5,
         );
+        MediaNotificationService.instance.handleActionId('forward5');
+        MediaNotificationService.instance.handleActionId(
+          MediaNotificationService.actionSeekTo,
+          positionMs: 42000,
+        );
+        MediaNotificationService.instance.handleActionId(
+          'seekTo',
+          positionMs: 9000,
+        );
         MediaNotificationService.instance.handleActionId(
           MediaNotificationService.actionStop,
         );
         MediaNotificationService.instance.handleActionId('unknown');
 
-        expect(calls, ['rewind5', 'playPause', 'forward5', 'stop']);
+        expect(calls, [
+          'play',
+          'pause',
+          'rewind5',
+          'rewind5',
+          'playPause',
+          'forward5',
+          'forward5',
+          'seek:42',
+          'seek:9',
+          'stop',
+        ]);
       },
     );
   });

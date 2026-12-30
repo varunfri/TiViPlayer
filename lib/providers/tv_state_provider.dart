@@ -552,9 +552,17 @@ class TvStateProvider extends ChangeNotifier {
     Duration? buffer,
   }) {
     bool notify = false;
+    final previousDuration = _playbackDuration;
     if (_playbackDuration != duration) {
       _playbackDuration = duration;
       notify = true;
+      if (_activePlayingChannel != null &&
+          duration > Duration.zero &&
+          (previousDuration <= Duration.zero ||
+              (previousDuration - duration).abs() >=
+                  const Duration(seconds: 2))) {
+        _syncMediaNotification();
+      }
     }
     if ((_playbackPosition - position).abs() >=
             const Duration(milliseconds: 300) ||
@@ -686,6 +694,12 @@ class TvStateProvider extends ChangeNotifier {
       target = _playbackDuration;
     }
     _playbackPosition = target;
+    MediaNotificationService.instance
+        .updatePosition(
+          positionMs: target.inMilliseconds,
+          durationMs: _playbackDuration.inMilliseconds,
+        )
+        .ignore();
     notifyListeners();
 
     if (_seekCallback != null) {
@@ -1237,9 +1251,16 @@ class TvStateProvider extends ChangeNotifier {
         },
       );
       await MediaNotificationService.instance.initialize(
+        onPlay: resumePlayback,
+        onPause: () {
+          if (_isPlaying) {
+            togglePlayPause();
+          }
+        },
         onTogglePlayPause: togglePlayPause,
         onRewind5: () => seekRelative(const Duration(seconds: -5)),
         onForward5: () => seekRelative(const Duration(seconds: 5)),
+        onSeekTo: seekTo,
         onStop: stopPlayback,
       );
       await RecordingScheduler.instance.initialize();
@@ -2430,8 +2451,18 @@ class TvStateProvider extends ChangeNotifier {
         _currentProgram?.title ??
         ch.groupName ??
         (isVodStream ? 'VOD Playback' : 'Live TV');
+    final durMs = _playbackDuration.inMilliseconds;
     MediaNotificationService.instance
-        .showOrUpdate(title: ch.name, subtitle: subtitle, isPlaying: _isPlaying)
+        .showOrUpdate(
+          mediaId: ch.streamUrl,
+          title: ch.name,
+          subtitle: subtitle,
+          artworkUrl: ch.logoUrl,
+          isPlaying: _isPlaying,
+          positionMs: _playbackPosition.inMilliseconds,
+          durationMs: durMs,
+          isLive: !isVodStream || durMs <= 0,
+        )
         .ignore();
   }
 

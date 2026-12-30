@@ -65,21 +65,31 @@ class TvToast {
       toastification.show(
         context: context,
         type: toastType,
-        style: ToastificationStyle.flat,
+        style: ToastificationStyle.simple,
         alignment: isMobileOrTv ? Alignment.bottomCenter : Alignment.topRight,
         autoCloseDuration: duration,
-        backgroundColor: TvTheme.surfaceElevated,
+        backgroundColor: const Color(0xD9161922),
         foregroundColor: Colors.white,
         primaryColor: accentColor,
-        borderSide: BorderSide(color: accentColor.withValues(alpha: 0.45)),
-        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+        borderRadius: BorderRadius.circular(24),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         showProgressBar: false,
+        showIcon: type != TvToastType.info,
+        closeButton: const ToastCloseButton(showType: CloseButtonShowType.none),
         dragToClose: true,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
         title: Text(
           message,
           style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
             color: Colors.white,
           ),
         ),
@@ -197,65 +207,41 @@ class _TvToastWidgetState extends State<_TvToastWidget>
               onTap: _dismissWithAnimation,
               borderRadius: BorderRadius.circular(10),
               child: Container(
-                constraints: const BoxConstraints(maxWidth: 420),
+                constraints: const BoxConstraints(maxWidth: 360),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
+                  horizontal: 14,
+                  vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF131620).withValues(alpha: 0.96),
-                  borderRadius: BorderRadius.circular(10),
+                  color: const Color(0xD9161922),
+                  borderRadius: BorderRadius.circular(24),
                   border: Border.all(
-                    color: widget.accentColor.withValues(alpha: 0.7),
-                    width: 1.5,
+                    color: Colors.white.withValues(alpha: 0.14),
+                    width: 1,
                   ),
-                  boxShadow: [
+                  boxShadow: const [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.7),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                      spreadRadius: 1,
-                    ),
-                    BoxShadow(
-                      color: widget.accentColor.withValues(alpha: 0.2),
+                      color: Color(0x40000000),
                       blurRadius: 12,
-                      offset: const Offset(0, 2),
+                      offset: Offset(0, 4),
                     ),
                   ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: widget.accentColor.withValues(alpha: 0.18),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        widget.icon,
-                        color: widget.accentColor,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
+                    Icon(widget.icon, color: widget.accentColor, size: 15),
+                    const SizedBox(width: 8),
                     Flexible(
                       child: Text(
                         widget.message,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.2,
-                          height: 1.3,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          height: 1.2,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Icon(
-                      Icons.close_rounded,
-                      color: Colors.white.withValues(alpha: 0.5),
-                      size: 16,
                     ),
                   ],
                 ),

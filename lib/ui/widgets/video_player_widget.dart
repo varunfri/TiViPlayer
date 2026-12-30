@@ -862,7 +862,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         debugPrint(
           '[VideoPlayerWidget] Fallback -> libmpv software decoding ($reason)',
         );
-        TvToast.show(context, 'Switching to software decoder…');
+        TvToast.show(
+          context,
+          'Compatibility mode',
+          duration: const Duration(seconds: 2),
+        );
         break;
       case AndroidPlaybackFallback.exoPlayer:
         _triedAndroidExoPlayer = true;
@@ -872,7 +876,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         debugPrint(
           '[VideoPlayerWidget] Fallback -> Android ExoPlayer/Media3 ($reason)',
         );
-        TvToast.show(context, 'Switching to native Media3 player…');
+        TvToast.show(
+          context,
+          'Alternate player',
+          duration: const Duration(seconds: 2),
+        );
         break;
       case AndroidPlaybackFallback.none:
         _isSwitchingFallback = false;
