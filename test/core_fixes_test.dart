@@ -158,6 +158,95 @@ void main() {
     );
 
     test(
+      'detects 10-bit pixel formats, silent mpv video failures, and drives 3-tier Android fallback',
+      () {
+        expect(PlayerEngineRouter.isTenBitPixelFormat('p010'), isTrue);
+        expect(PlayerEngineRouter.isTenBitPixelFormat('yuv420p10le'), isTrue);
+        expect(PlayerEngineRouter.isTenBitPixelFormat('yuv420p'), isFalse);
+        expect(PlayerEngineRouter.isTenBitPixelFormat(null), isFalse);
+
+        expect(
+          PlayerEngineRouter.isVideoDecoderFailureLog(
+            prefix: 'autoconvert',
+            level: 'error',
+            text: 'Failed to create HW uploader for format p010',
+          ),
+          isTrue,
+        );
+        expect(
+          PlayerEngineRouter.isVideoDecoderFailureLog(
+            prefix: 'cplayer',
+            level: 'fatal',
+            text: 'Could not initialize video chain.',
+          ),
+          isTrue,
+        );
+        expect(
+          PlayerEngineRouter.isVideoDecoderFailureLog(
+            prefix: 'ao/audiotrack',
+            level: 'error',
+            text: 'Failed to create HW uploader',
+          ),
+          isFalse,
+        );
+
+        // libmpv HW -> libmpv SW -> ExoPlayer -> none
+        expect(
+          PlayerEngineRouter.nextAndroidFallback(
+            isAndroid: true,
+            currentlyUsingExoPlayer: false,
+            hasDrm: false,
+            triedMpvSoftware: false,
+            triedExoPlayer: false,
+          ),
+          AndroidPlaybackFallback.libmpvSoftware,
+        );
+        expect(
+          PlayerEngineRouter.nextAndroidFallback(
+            isAndroid: true,
+            currentlyUsingExoPlayer: false,
+            hasDrm: false,
+            triedMpvSoftware: true,
+            triedExoPlayer: false,
+          ),
+          AndroidPlaybackFallback.exoPlayer,
+        );
+        expect(
+          PlayerEngineRouter.nextAndroidFallback(
+            isAndroid: true,
+            currentlyUsingExoPlayer: true,
+            hasDrm: false,
+            triedMpvSoftware: true,
+            triedExoPlayer: true,
+          ),
+          AndroidPlaybackFallback.none,
+        );
+        // ExoPlayer non-DRM -> libmpv SW
+        expect(
+          PlayerEngineRouter.nextAndroidFallback(
+            isAndroid: true,
+            currentlyUsingExoPlayer: true,
+            hasDrm: false,
+            triedMpvSoftware: false,
+            triedExoPlayer: true,
+          ),
+          AndroidPlaybackFallback.libmpvSoftware,
+        );
+        // DRM stays on ExoPlayer
+        expect(
+          PlayerEngineRouter.nextAndroidFallback(
+            isAndroid: true,
+            currentlyUsingExoPlayer: true,
+            hasDrm: true,
+            triedMpvSoftware: false,
+            triedExoPlayer: true,
+          ),
+          AndroidPlaybackFallback.none,
+        );
+      },
+    );
+
+    test(
       'parses AndroidAudioCapabilities and maps Dolby Atmos to mpv audio-spdif',
       () {
         final atmosCaps = AndroidAudioCapabilities.fromMap({

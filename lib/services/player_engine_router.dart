@@ -3,6 +3,9 @@ import '../models/channel.dart';
 import '../providers/tv_state_provider.dart';
 import 'audio_capability_service.dart';
 
+/// Next automatic Android decoder/engine fallback when playback or video rendering fails.
+enum AndroidPlaybackFallback { none, libmpvSoftware, exoPlayer }
+
 /// Structured presentation metadata for a categorized playback error.
 class PlaybackErrorInfo {
   final IconData icon;
@@ -164,6 +167,85 @@ class PlayerEngineRouter {
       return 'Recommended: Dialogue Boost or Night Mode for clearer speaker audio';
     }
     return 'Recommended: Dialogue Boost or Rich / Spatial';
+  }
+
+  /// Returns true when [pixelFormat] indicates a 10-bit or higher video format
+  /// (e.g. `p010`, `yuv420p10le`, `p012`) that commonly fails on Android GLES `hwdec`.
+  static bool isTenBitPixelFormat(String? pixelFormat) {
+    if (pixelFormat == null || pixelFormat.isEmpty) return false;
+    final lower = pixelFormat.toLowerCase();
+    return lower.contains('p010') ||
+        lower.contains('p012') ||
+        lower.contains('p016') ||
+        lower.contains('p10') ||
+        lower.contains('10le') ||
+        lower.contains('10be') ||
+        lower.contains('p12') ||
+        lower.contains('12le') ||
+        lower.contains('12be');
+  }
+
+  /// Detects libmpv log lines indicating the video decoder, HW uploader, or
+  /// filter/output chain failed (often while audio continues playing silently).
+  static bool isVideoDecoderFailureLog({
+    required String prefix,
+    required String level,
+    required String text,
+  }) {
+    final p = prefix.toLowerCase();
+    final lvl = level.toLowerCase();
+    final t = text.toLowerCase();
+
+    final isVideoComponent =
+        p.contains('vd') ||
+        p.contains('vf') ||
+        p.contains('vo') ||
+        p.contains('autoconvert') ||
+        p.contains('hwdec') ||
+        p.contains('ffmpeg/video') ||
+        p.contains('cplayer');
+    if (!isVideoComponent) return false;
+
+    if (lvl != 'error' && lvl != 'fatal' && lvl != 'warn') return false;
+
+    return t.contains('failed to create hw uploader') ||
+        t.contains('cannot convert decoder/filter output') ||
+        t.contains('could not initialize video chain') ||
+        t.contains('hardware decoding failed') ||
+        t.contains('could not open codec') ||
+        t.contains('error while decoding frame') ||
+        t.contains('unsupported pixel format') ||
+        t.contains("can't find video conversion") ||
+        t.contains('failed to initialize decoder') ||
+        t.contains('no video decoder') ||
+        t.contains('mediacodec') && (t.contains('fail') || t.contains('error'));
+  }
+
+  /// Picks the next automatic Android engine/decoder fallback so unsupported
+  /// formats (e.g. 10-bit HEVC Main 10, AV1 p010, MKV) recover automatically:
+  /// libmpv HW -> libmpv SW -> ExoPlayer/Media3 (or ExoPlayer -> libmpv SW).
+  static AndroidPlaybackFallback nextAndroidFallback({
+    required bool isAndroid,
+    required bool currentlyUsingExoPlayer,
+    required bool hasDrm,
+    required bool triedMpvSoftware,
+    required bool triedExoPlayer,
+  }) {
+    if (!isAndroid) return AndroidPlaybackFallback.none;
+    if (currentlyUsingExoPlayer) {
+      if (!hasDrm && !triedMpvSoftware) {
+        return AndroidPlaybackFallback.libmpvSoftware;
+      }
+      return AndroidPlaybackFallback.none;
+    }
+    // Currently on libmpv
+    if (!triedMpvSoftware) {
+      return AndroidPlaybackFallback.libmpvSoftware;
+    }
+    if (!triedExoPlayer) {
+      return AndroidPlaybackFallback.exoPlayer;
+    }
+    return AndroidPlaybackFallback.none;
   }
 
   /// Returns true when [error] looks like an HTTP/network transport failure

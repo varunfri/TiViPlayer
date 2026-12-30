@@ -108,14 +108,21 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   Duration? _pendingResumePosition;
   bool _fallbackToLibmpvSoftware = false;
   bool _forceSoftwareDecoding = false;
+  bool _forceAndroidExoPlayer = false;
+  bool _triedMpvSoftware = false;
+  bool _triedAndroidExoPlayer = false;
+  bool _isSwitchingFallback = false;
 
   bool get _useAndroidExoPlayer =>
-      !_fallbackToLibmpvSoftware &&
-      PlayerEngineRouter.shouldUseAndroidExoPlayer(
-        isAndroid: AppPlatform.isAndroid,
-        enginePreference: context.read<TvStateProvider>().mobilePlayerEngine,
-        channel: widget.channel,
-      );
+      _forceAndroidExoPlayer ||
+      (!_fallbackToLibmpvSoftware &&
+          PlayerEngineRouter.shouldUseAndroidExoPlayer(
+            isAndroid: AppPlatform.isAndroid,
+            enginePreference: context
+                .read<TvStateProvider>()
+                .mobilePlayerEngine,
+            channel: widget.channel,
+          ));
 
   /// On mobile, hardware media volume (STREAM_MUSIC) controls loudness, so keep
   /// internal player gain at full (100 / 1.0) unless explicitly muted.
@@ -186,11 +193,12 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       }
       final currentUrl = widget.channel?.streamUrl;
       if (AppPlatform.isAndroid &&
-          !_fallbackToLibmpvSoftware &&
-          widget.channel?.hasDrm != true &&
           currentUrl != null &&
-          !PlayerEngineRouter.isNetworkOrHttpError(err)) {
-        _switchToLibmpvSoftwareFallback(currentUrl);
+          !PlayerEngineRouter.isNetworkOrHttpError(err) &&
+          _triggerAndroidFallback(
+            currentUrl,
+            reason: 'ExoPlayer error: $err',
+          )) {
         return;
       }
       if (_errorMessage == null) {
@@ -208,6 +216,20 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         });
       }
       if (val.isInitialized) {
+        final currentUrl = widget.channel?.streamUrl;
+        if (AppPlatform.isAndroid &&
+            currentUrl != null &&
+            widget.isPlaying &&
+            val.position >= const Duration(seconds: 3) &&
+            (val.size.width <= 0 || val.size.height <= 0)) {
+          if (_triggerAndroidFallback(
+            currentUrl,
+            reason:
+                'ExoPlayer audio advancing (${val.position.inSeconds}s) with zero video size',
+          )) {
+            return;
+          }
+        }
         final tvState = context.read<TvStateProvider>();
         Duration buf = Duration.zero;
         if (val.buffered.isNotEmpty) {
@@ -473,6 +495,21 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
             '[VideoPlayerWidget][mpv:${log.prefix}][${log.level}] ${log.text}',
           );
         }
+        final currentUrl = widget.channel?.streamUrl;
+        if (AppPlatform.isAndroid &&
+            mounted &&
+            currentUrl != null &&
+            !_isSwitchingFallback &&
+            PlayerEngineRouter.isVideoDecoderFailureLog(
+              prefix: log.prefix,
+              level: log.level,
+              text: log.text,
+            )) {
+          _triggerAndroidFallback(
+            currentUrl,
+            reason: 'mpv ${log.prefix}: ${log.text}',
+          );
+        }
       });
 
       try {
@@ -564,6 +601,23 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
             _isBuffering = false;
           });
         }
+        final currentUrl = widget.channel?.streamUrl;
+        final w = _player?.state.width ?? 0;
+        final h = _player?.state.height ?? 0;
+        if (AppPlatform.isAndroid &&
+            currentUrl != null &&
+            widget.isPlaying &&
+            !_isSwitchingFallback &&
+            pos >= const Duration(seconds: 3) &&
+            (w <= 0 || h <= 0)) {
+          if (_triggerAndroidFallback(
+            currentUrl,
+            reason:
+                'mpv audio advancing (${pos.inSeconds}s) with zero video frames (${w}x$h)',
+          )) {
+            return;
+          }
+        }
         final tvState = context.read<TvStateProvider>();
         tvState.updatePlaybackProgress(
           position: pos,
@@ -611,11 +665,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
         final currentUrl = widget.channel?.streamUrl;
         if (AppPlatform.isAndroid &&
-            !_forceSoftwareDecoding &&
-            widget.channel?.hasDrm != true &&
             currentUrl != null &&
-            !PlayerEngineRouter.isNetworkOrHttpError(error)) {
-          _retryWithSoftwareDecoding(currentUrl);
+            !PlayerEngineRouter.isNetworkOrHttpError(error) &&
+            _triggerAndroidFallback(currentUrl, reason: 'mpv error: $error')) {
           return;
         }
 
@@ -650,8 +702,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       _retryCount = 0;
       _showTechnicalDetails = false;
       _isBuffering = false;
-      _fallbackToLibmpvSoftware = false;
-      _forceSoftwareDecoding = false;
+      _resetFallbackFlags();
       if (widget.channel != null) {
         _openStream(widget.channel!.streamUrl);
       } else {
@@ -724,26 +775,81 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     }
   }
 
-  void _switchToLibmpvSoftwareFallback(String streamUrl) {
-    if (!mounted || widget.channel?.streamUrl != streamUrl) return;
-    debugPrint(
-      '[VideoPlayerWidget] ExoPlayer failed on non-DRM stream; switching to libmpv software decoding (FFmpeg/dav1d)...',
-    );
-    _fallbackToLibmpvSoftware = true;
-    _forceSoftwareDecoding = true;
-    _disposeAndroidPlayer();
-    _disposePlayer();
-    _openStream(streamUrl, preserveFallbackFlags: true);
+  void _resetFallbackFlags() {
+    _fallbackToLibmpvSoftware = false;
+    _forceSoftwareDecoding = false;
+    _forceAndroidExoPlayer = false;
+    _triedMpvSoftware = false;
+    _triedAndroidExoPlayer = false;
+    _isSwitchingFallback = false;
   }
 
-  void _retryWithSoftwareDecoding(String streamUrl) {
-    if (!mounted || widget.channel?.streamUrl != streamUrl) return;
-    debugPrint(
-      '[VideoPlayerWidget] Hardware decoding failed; retrying with libmpv software decoding...',
+  /// Automatically transitions across Android decoders/engines when a codec or
+  /// format fails to render video frames (e.g. 10-bit HEVC Main 10 / AV1 p010):
+  /// `libmpv HW -> libmpv SW -> ExoPlayer/Media3` (or `ExoPlayer -> libmpv SW`).
+  bool _triggerAndroidFallback(String streamUrl, {required String reason}) {
+    if (!mounted ||
+        widget.channel?.streamUrl != streamUrl ||
+        _isSwitchingFallback ||
+        !AppPlatform.isAndroid) {
+      return false;
+    }
+    final currentlyUsingExo = _useAndroidExoPlayer;
+    final tvState = context.read<TvStateProvider>();
+    final next = PlayerEngineRouter.nextAndroidFallback(
+      isAndroid: AppPlatform.isAndroid,
+      currentlyUsingExoPlayer: currentlyUsingExo,
+      hasDrm: widget.channel?.hasDrm == true,
+      triedMpvSoftware: _triedMpvSoftware,
+      triedExoPlayer: _triedAndroidExoPlayer,
     );
-    _forceSoftwareDecoding = true;
-    _disposePlayer();
-    _openStream(streamUrl, preserveFallbackFlags: true);
+    if (next == AndroidPlaybackFallback.none) return false;
+
+    final livePos = _currentLivePosition();
+    final liveDur = currentlyUsingExo
+        ? _androidController?.value.duration
+        : _player?.state.duration;
+    if (livePos != null && liveDur != null && liveDur > Duration.zero) {
+      tvState.updatePlaybackProgress(position: livePos, duration: liveDur);
+    }
+    tvState.flushPlaybackPosition();
+
+    _isSwitchingFallback = true;
+    switch (next) {
+      case AndroidPlaybackFallback.libmpvSoftware:
+        _triedMpvSoftware = true;
+        _fallbackToLibmpvSoftware = true;
+        _forceSoftwareDecoding = true;
+        _forceAndroidExoPlayer = false;
+        debugPrint(
+          '[VideoPlayerWidget] Fallback -> libmpv software decoding ($reason)',
+        );
+        TvToast.show(context, 'Switching to software decoder…');
+        break;
+      case AndroidPlaybackFallback.exoPlayer:
+        _triedAndroidExoPlayer = true;
+        _forceAndroidExoPlayer = true;
+        _fallbackToLibmpvSoftware = false;
+        _forceSoftwareDecoding = false;
+        debugPrint(
+          '[VideoPlayerWidget] Fallback -> Android ExoPlayer/Media3 ($reason)',
+        );
+        TvToast.show(context, 'Switching to native Media3 player…');
+        break;
+      case AndroidPlaybackFallback.none:
+        _isSwitchingFallback = false;
+        return false;
+    }
+
+    _openStream(
+      streamUrl,
+      preserveFallbackFlags: true,
+      overrideResumePosition: livePos,
+      awaitEngineDisposal: true,
+    ).whenComplete(() {
+      _isSwitchingFallback = false;
+    });
+    return true;
   }
 
   Duration? _currentLivePosition() {
@@ -763,14 +869,20 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     bool awaitEngineDisposal = false,
   }) async {
     if (!preserveFallbackFlags) {
-      _fallbackToLibmpvSoftware = false;
-      _forceSoftwareDecoding = false;
+      _resetFallbackFlags();
     }
     _disposeWebPlayer();
     _cancelAutoRetry();
     _bufferingDebounceTimer?.cancel();
     _pendingResumePosition = null;
     final tvState = context.read<TvStateProvider>();
+    if (!preserveFallbackFlags) {
+      if (_useAndroidExoPlayer) {
+        _triedAndroidExoPlayer = true;
+      } else if (!tvState.hardwareDecoding) {
+        _triedMpvSoftware = true;
+      }
+    }
     final double initialVolume = tvState.volume;
     final double initialPlaybackRate = tvState.playbackRate;
     if (overrideResumePosition != null &&
@@ -1092,10 +1204,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
         if (!initializedSuccessfully) {
           if (AppPlatform.isAndroid &&
-              !_fallbackToLibmpvSoftware &&
-              widget.channel?.hasDrm != true &&
-              !PlayerEngineRouter.isNetworkOrHttpError('${lastError ?? ''}')) {
-            _switchToLibmpvSoftwareFallback(streamUrl);
+              !PlayerEngineRouter.isNetworkOrHttpError('${lastError ?? ''}') &&
+              _triggerAndroidFallback(
+                streamUrl,
+                reason: 'ExoPlayer open failed: ${lastError ?? ''}',
+              )) {
             return;
           }
           if (AppPlatform.isMacOS &&
@@ -1194,10 +1307,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
         if (!openedSuccessfully) {
           if (AppPlatform.isAndroid &&
-              !_forceSoftwareDecoding &&
-              widget.channel?.hasDrm != true &&
-              !PlayerEngineRouter.isNetworkOrHttpError('${lastError ?? ''}')) {
-            _retryWithSoftwareDecoding(streamUrl);
+              !PlayerEngineRouter.isNetworkOrHttpError('${lastError ?? ''}') &&
+              _triggerAndroidFallback(
+                streamUrl,
+                reason: 'libmpv open failed: ${lastError ?? ''}',
+              )) {
             return;
           }
           if (!AppPlatform.isWeb &&
@@ -3053,8 +3167,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         tvState.flushPlaybackPosition();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && widget.channel?.streamUrl == streamUrl) {
-            _fallbackToLibmpvSoftware = false;
-            _forceSoftwareDecoding = false;
+            _resetFallbackFlags();
             _openStream(
               streamUrl,
               overrideResumePosition: livePos,
