@@ -96,16 +96,19 @@ class PlayerEngineRouter {
   /// Resolves libmpv's `af` audio filter chain for cross-platform audio enhancement.
   /// Automatically bypasses filtering during raw bitstream passthrough, bypasses
   /// [AudioEnhancementMode.richSpatial] when native Atmos / Spatializer is already active,
-  /// and returns `''` on Android because `media_kit_libs_android_video` (libmpv v1.1.7)
-  /// builds FFmpeg with `--disable-filters` (only `overlay` and `equalizer`, no
-  /// `highpass`, `dynaudnorm`, `extrastereo`, or `aresample`).
+  /// and returns `''` whenever [supportsLavfiFilters] is false (the safe default) because
+  /// both `media_kit_libs_android_video` (libmpv v1.1.7) and `media_kit_libs_macos_video`
+  /// (libmpv-darwin-build 1.1.4) compile FFmpeg with `--disable-all` / `--disable-filters`
+  /// and omit `highpass`, `dynaudnorm`, `extrastereo`, `aresample`, and `abuffer`/`abuffersink`.
   static String resolveMpvAudioFilters({
     required AudioEnhancementMode enhancementMode,
     required bool isPassthroughActive,
     required AndroidAudioCapabilities capabilities,
     bool isAndroid = false,
+    bool supportsLavfiFilters = false,
   }) {
     if (isAndroid ||
+        !supportsLavfiFilters ||
         isPassthroughActive ||
         enhancementMode == AudioEnhancementMode.off) {
       return '';
@@ -124,7 +127,7 @@ class PlayerEngineRouter {
   }
 
   /// Resolves libmpv's native `audio-normalize-downmix` property (`yes`/`no`).
-  /// Safe on all platforms including Android (uses libswresample, zero lavfi).
+  /// Safe on all platforms including Android and macOS (uses libswresample, zero lavfi).
   static String resolveMpvAudioNormalizeDownmix({
     required AudioEnhancementMode enhancementMode,
     required bool isPassthroughActive,
@@ -137,15 +140,17 @@ class PlayerEngineRouter {
     };
   }
 
-  /// Safe gain multiplier applied on Android libmpv (where lavfi DSP filters are
-  /// unavailable in the bundled binary) so Dialogue Boost and Night Mode have an
+  /// Safe gain multiplier applied on libmpv builds where lavfi DSP filters are
+  /// unavailable (Android, macOS, iOS) so Dialogue Boost and Night Mode have an
   /// immediate, zero-latency audible effect without touching video or `af`.
   static double resolveMpvEnhancementVolumeScale({
     required AudioEnhancementMode enhancementMode,
     required bool isAndroid,
     required bool isPassthroughActive,
+    bool supportsLavfiFilters = false,
   }) {
-    if (!isAndroid || isPassthroughActive) return 1.0;
+    if (isPassthroughActive) return 1.0;
+    if (!isAndroid && supportsLavfiFilters) return 1.0;
     return switch (enhancementMode) {
       AudioEnhancementMode.dialogueBoost => 1.12,
       AudioEnhancementMode.nightMode => 0.85,

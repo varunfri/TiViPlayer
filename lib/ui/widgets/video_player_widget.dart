@@ -335,11 +335,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
           } catch (_) {}
         }
       }
-      if (AppPlatform.isAndroid) {
-        await _player?.setVolume(
-          _effectiveMpvVolume(volume, isMuted, enhancementScale: volumeScale),
-        );
-      }
+      await _player?.setVolume(
+        _effectiveMpvVolume(volume, isMuted, enhancementScale: volumeScale),
+      );
       debugPrint(
         '[VideoPlayerWidget][mpv] liveAudio route=${capabilities.activeRoute.name} mode=${outputMode.name} spdif="$spdif" channels=$channels downmix=$normalizeDownmix enhance=${enhancementMode.name} scale=$volumeScale af="$filters"',
       );

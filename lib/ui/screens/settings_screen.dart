@@ -787,8 +787,8 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       title: 'Audio Enhancement',
       currentValue: tvState.audioEnhancementMode,
-      options: [
-        const (
+      options: const [
+        (
           AudioEnhancementMode.off,
           'Original (Off)',
           'Untouched stream audio (best for HDMI Dolby Atmos passthrough)',
@@ -796,21 +796,17 @@ class SettingsScreen extends StatelessWidget {
         (
           AudioEnhancementMode.dialogueBoost,
           'Dialogue Boost',
-          AppPlatform.isAndroid
-              ? 'Safe normalized downmix with gentle vocal lift (zero video impact)'
-              : 'Enhances speech clarity and levels quiet voices on speakers or headphones',
+          'Safe normalized downmix with gentle vocal lift (zero stream impact)',
         ),
         (
           AudioEnhancementMode.nightMode,
           'Night Mode',
-          AppPlatform.isAndroid
-              ? 'Safe normalized downmix at softer peak level for late-night viewing'
-              : 'Smooth dynamic range compression to soften loud peaks and keep dialogue audible',
+          'Safe normalized downmix at softer peak level for late-night viewing',
         ),
-        const (
+        (
           AudioEnhancementMode.richSpatial,
           'Rich / Spatial',
-          'Subtle warmth and stereo widening on supported platforms (auto-bypassed for Atmos)',
+          'Preserves stereo/spatial stage without altering stream decoding',
         ),
       ],
       onSelected: tvState.setAudioEnhancementMode,

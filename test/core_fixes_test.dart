@@ -473,13 +473,14 @@ void main() {
         );
 
         // Filters bypass during passthrough, richSpatial bypasses active Atmos,
-        // and Android libmpv (v1.1.7) NEVER receives unsupported lavfi filters.
+        // and bundled media_kit builds (Android & macOS) default to no lavfi filters.
         expect(
           PlayerEngineRouter.resolveMpvAudioFilters(
             enhancementMode: AudioEnhancementMode.dialogueBoost,
             isPassthroughActive: true,
             capabilities: speakerCaps,
             isAndroid: false,
+            supportsLavfiFilters: true,
           ),
           '',
         );
@@ -489,6 +490,7 @@ void main() {
             isPassthroughActive: false,
             capabilities: speakerCaps,
             isAndroid: false,
+            supportsLavfiFilters: true,
           ),
           contains('dynaudnorm=f=150:g=5'),
         );
@@ -498,6 +500,7 @@ void main() {
             isPassthroughActive: false,
             capabilities: speakerCaps,
             isAndroid: false,
+            supportsLavfiFilters: true,
           ),
           contains('dynaudnorm=f=150:g=5'),
         );
@@ -507,6 +510,7 @@ void main() {
             isPassthroughActive: false,
             capabilities: btSpatialCaps,
             isAndroid: false,
+            supportsLavfiFilters: true,
           ),
           '',
         );
@@ -516,11 +520,12 @@ void main() {
             isPassthroughActive: false,
             capabilities: speakerCaps,
             isAndroid: false,
+            supportsLavfiFilters: true,
           ),
           contains('extrastereo'),
         );
 
-        // Android guard: zero lavfi filters for any preset
+        // Bundled libmpv guard: zero lavfi filters on Android AND macOS/default
         for (final mode in AudioEnhancementMode.values) {
           expect(
             PlayerEngineRouter.resolveMpvAudioFilters(
@@ -531,9 +536,18 @@ void main() {
             ),
             '',
           );
+          expect(
+            PlayerEngineRouter.resolveMpvAudioFilters(
+              enhancementMode: mode,
+              isPassthroughActive: false,
+              capabilities: speakerCaps,
+              isAndroid: false,
+            ),
+            '',
+          );
         }
 
-        // Native downmix normalization & Android safe leveling
+        // Native downmix normalization & safe leveling (Android + macOS default)
         expect(
           PlayerEngineRouter.resolveMpvAudioNormalizeDownmix(
             enhancementMode: AudioEnhancementMode.dialogueBoost,
@@ -576,6 +590,15 @@ void main() {
             enhancementMode: AudioEnhancementMode.dialogueBoost,
             isAndroid: false,
             isPassthroughActive: false,
+          ),
+          1.12,
+        );
+        expect(
+          PlayerEngineRouter.resolveMpvEnhancementVolumeScale(
+            enhancementMode: AudioEnhancementMode.dialogueBoost,
+            isAndroid: false,
+            isPassthroughActive: false,
+            supportsLavfiFilters: true,
           ),
           1.0,
         );
