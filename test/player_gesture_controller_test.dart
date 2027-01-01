@@ -402,65 +402,92 @@ void main() {
       expect(scaleEvents.last, (VideoScaleMode.contain, 'Zoom: Fit'));
     });
 
-    test('controls lock keeps gestures active while staying locked', () {
-      controller.setControlsLocked(true);
-      expect(controller.isControlsLocked, isTrue);
+    test(
+      'controls lock blocks timestamp seek gestures while keeping volume, brightness, and pinch active',
+      () {
+        controller.setControlsLocked(true);
+        expect(controller.isControlsLocked, isTrue);
 
-      controller.handleScaleStart(
-        localFocalPoint: const Offset(300, 200),
-        viewport: viewport,
-        pointerCount: 1,
-        currentPositionMs: 100000,
-        durationMs: tenMinMs,
-      );
-      controller.handleScaleUpdate(
-        localFocalPoint: const Offset(500, 200),
-        viewport: viewport,
-        pointerCount: 1,
-        scale: 1.0,
-        isLive: false,
-        durationMs: tenMinMs,
-      );
-      controller.handleScaleEnd();
-      expect(committedSeeks, hasLength(1));
+        // Horizontal swipe seeking must be blocked when locked
+        controller.handleScaleStart(
+          localFocalPoint: const Offset(300, 200),
+          viewport: viewport,
+          pointerCount: 1,
+          currentPositionMs: 100000,
+          durationMs: tenMinMs,
+        );
+        controller.handleScaleUpdate(
+          localFocalPoint: const Offset(500, 200),
+          viewport: viewport,
+          pointerCount: 1,
+          scale: 1.0,
+          isLive: false,
+          durationMs: tenMinMs,
+        );
+        expect(controller.state, isNot(PlayerGestureState.seeking));
+        controller.handleScaleEnd();
+        expect(committedSeeks, isEmpty);
 
-      controller.handleScaleStart(
-        localFocalPoint: const Offset(300, 200),
-        viewport: viewport,
-        pointerCount: 2,
-        currentPositionMs: 100000,
-        durationMs: tenMinMs,
-      );
-      controller.handleScaleUpdate(
-        localFocalPoint: const Offset(400, 200),
-        viewport: viewport,
-        pointerCount: 2,
-        scale: 1.3,
-        isLive: false,
-        durationMs: tenMinMs,
-      );
-      controller.handleScaleEnd();
-      expect(scaleEvents, [(VideoScaleMode.cover, 'Zoom: Fill')]);
+        // Double-tap right (+10s) seek must be blocked when locked
+        final t0 = DateTime(2026, 12, 29, 12, 5, 0);
+        controller.handleTapUp(
+          localPosition: const Offset(700, 200),
+          viewport: viewport,
+          isLive: false,
+          currentPositionMs: 100000,
+          durationMs: tenMinMs,
+          now: t0,
+        );
+        controller.handleTapUp(
+          localPosition: const Offset(700, 200),
+          viewport: viewport,
+          isLive: false,
+          currentPositionMs: 100000,
+          durationMs: tenMinMs,
+          now: t0.add(const Duration(milliseconds: 200)),
+        );
+        expect(committedSeeks, isEmpty);
+        expect(controller.doubleTapFeedback, isNull);
 
-      final t0 = DateTime(2026, 12, 29, 12, 5, 0);
-      controller.handleTapUp(
-        localPosition: const Offset(700, 200),
-        viewport: viewport,
-        isLive: false,
-        currentPositionMs: 100000,
-        durationMs: tenMinMs,
-        now: t0,
-      );
-      controller.handleTapUp(
-        localPosition: const Offset(700, 200),
-        viewport: viewport,
-        isLive: false,
-        currentPositionMs: 100000,
-        durationMs: tenMinMs,
-        now: t0.add(const Duration(milliseconds: 200)),
-      );
-      expect(committedSeeks, hasLength(2));
-      expect(controller.isControlsLocked, isTrue);
-    });
+        // Vertical volume drag still works while locked
+        controller.handleScaleStart(
+          localFocalPoint: const Offset(650, 250),
+          viewport: viewport,
+          pointerCount: 1,
+          currentPositionMs: 100000,
+          durationMs: tenMinMs,
+        );
+        controller.handleScaleUpdate(
+          localFocalPoint: const Offset(650, 150),
+          viewport: viewport,
+          pointerCount: 1,
+          scale: 1.0,
+          isLive: false,
+          durationMs: tenMinMs,
+        );
+        controller.handleScaleEnd();
+        expect(volumeEvents, isNotEmpty);
+
+        // Two-finger pinch zoom still works while locked
+        controller.handleScaleStart(
+          localFocalPoint: const Offset(300, 200),
+          viewport: viewport,
+          pointerCount: 2,
+          currentPositionMs: 100000,
+          durationMs: tenMinMs,
+        );
+        controller.handleScaleUpdate(
+          localFocalPoint: const Offset(400, 200),
+          viewport: viewport,
+          pointerCount: 2,
+          scale: 1.3,
+          isLive: false,
+          durationMs: tenMinMs,
+        );
+        controller.handleScaleEnd();
+        expect(scaleEvents, [(VideoScaleMode.cover, 'Zoom: Fill')]);
+        expect(controller.isControlsLocked, isTrue);
+      },
+    );
   });
 }

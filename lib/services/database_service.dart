@@ -439,8 +439,17 @@ class DatabaseService {
     }
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-      whereClause += ' AND c.name LIKE ?';
-      whereArgs.add('%${searchQuery.trim()}%');
+      final tokens = searchQuery
+          .trim()
+          .toLowerCase()
+          .split(RegExp(r'\s+'))
+          .where((t) => t.isNotEmpty);
+      for (final token in tokens) {
+        whereClause +=
+            " AND (LOWER(c.name) LIKE ? OR LOWER(COALESCE(g.name, '')) LIKE ? OR LOWER(COALESCE(c.tvg_id, '')) LIKE ? OR LOWER(c.stream_url) LIKE ?)";
+        final pattern = '%$token%';
+        whereArgs.addAll([pattern, pattern, pattern, pattern]);
+      }
     }
 
     final result = await db.rawQuery('''

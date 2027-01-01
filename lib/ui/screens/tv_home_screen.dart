@@ -16,6 +16,7 @@ import '../../ui/widgets/player_controls_osd.dart';
 import '../../services/system_pip_service.dart';
 import '../../services/app_update_service.dart';
 import '../../services/parental_lock_service.dart';
+import '../../services/channel_filter_helper.dart';
 import '../widgets/tv_toast.dart';
 import '../widgets/bottom_channel_scroll_list.dart';
 import 'playlist_manager_dialog.dart';
@@ -1270,6 +1271,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                     ),
                   ),
                 ),
+                _buildFilterMenuButton(tvState, isMobile: true),
                 _buildSortMenuButton(tvState, isMobile: true),
                 IconButton(
                   visualDensity: VisualDensity.compact,
@@ -2444,6 +2446,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                     },
                   ),
 
+                  // Multi-parameter Filter Sheet
+                  _buildFilterMenuButton(tvState, isMobile: true),
+
                   // Sort Channels Menu
                   _buildSortMenuButton(tvState, isMobile: true),
 
@@ -2527,7 +2532,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                     : (_) => _searchFocusNode.unfocus(),
                 onChanged: (val) => tvState.setSearchQuery(val),
                 decoration: InputDecoration(
-                  hintText: 'Search channels or genres...',
+                  hintText: 'Search title, year, quality, language...',
                   hintStyle: const TextStyle(
                     fontSize: 13,
                     color: TvTheme.textMuted,
@@ -2799,6 +2804,11 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           ),
 
           const SizedBox(width: 6),
+
+          // Compact Filter Button
+          _buildFilterMenuButton(tvState, isMobile: true),
+
+          const SizedBox(width: 4),
 
           // Compact Sort Menu Button
           _buildSortMenuButton(tvState, isMobile: true),
@@ -3499,6 +3509,258 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     return content;
   }
 
+  Widget _buildFilterMenuButton(
+    TvStateProvider tvState, {
+    required bool isMobile,
+  }) {
+    final activeCount = tvState.searchFilters.activeCount;
+    final hasFilters = activeCount > 0;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        IconButton(
+          padding: EdgeInsets.zero,
+          constraints: isMobile
+              ? const BoxConstraints(minWidth: 36, minHeight: 36)
+              : null,
+          tooltip: 'Filter Streams',
+          icon: Icon(
+            hasFilters ? Icons.filter_alt_rounded : Icons.filter_alt_outlined,
+            size: isMobile ? 20 : 22,
+            color: hasFilters ? TvTheme.primaryAccent : Colors.white70,
+          ),
+          onPressed: () => _showFilterSheet(tvState),
+        ),
+        if (hasFilters)
+          Positioned(
+            right: 4,
+            top: 4,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: TvTheme.primaryAccent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '$activeCount',
+                  style: const TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _showFilterSheet(TvStateProvider tvState) async {
+    final options = tvState.availableFilterOptions;
+    var draft = tvState.searchFilters;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: TvTheme.surfaceElevated,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            Widget buildSection<T>({
+              required String title,
+              required List<T> values,
+              required T? selected,
+              required String Function(T) labelOf,
+              required void Function(T?) onPick,
+            }) {
+              if (values.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: TvTheme.textMuted,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final val in values)
+                          ChoiceChip(
+                            label: Text(
+                              labelOf(val),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: selected == val
+                                    ? Colors.black
+                                    : Colors.white70,
+                                fontWeight: selected == val
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            selected: selected == val,
+                            selectedColor: TvTheme.primaryAccent,
+                            backgroundColor: const Color(0xFF1F2433),
+                            side: BorderSide(
+                              color: selected == val
+                                  ? TvTheme.primaryAccent
+                                  : TvTheme.borderSubtle,
+                            ),
+                            onSelected: (isSel) {
+                              setSheetState(() {
+                                onPick(isSel ? val : null);
+                              });
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.filter_alt_rounded,
+                            color: TvTheme.primaryAccent,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Filter Streams',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              setSheetState(() {
+                                draft = ChannelSearchFilters.empty;
+                              });
+                            },
+                            child: const Text('Clear All'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      buildSection<String>(
+                        title: 'QUALITY',
+                        values: options.qualities,
+                        selected: draft.quality,
+                        labelOf: (v) => v,
+                        onPick: (v) => draft = draft.copyWith(
+                          quality: v,
+                          clearQuality: v == null,
+                        ),
+                      ),
+                      buildSection<String>(
+                        title: 'LANGUAGE',
+                        values: options.languages,
+                        selected: draft.language,
+                        labelOf: (v) => v,
+                        onPick: (v) => draft = draft.copyWith(
+                          language: v,
+                          clearLanguage: v == null,
+                        ),
+                      ),
+                      buildSection<int>(
+                        title: 'YEAR',
+                        values: options.years,
+                        selected: draft.year,
+                        labelOf: (v) => '$v',
+                        onPick: (v) => draft = draft.copyWith(
+                          year: v,
+                          clearYear: v == null,
+                        ),
+                      ),
+                      buildSection<String>(
+                        title: 'FORMAT',
+                        values: options.formats,
+                        selected: draft.format,
+                        labelOf: (v) => v,
+                        onPick: (v) => draft = draft.copyWith(
+                          format: v,
+                          clearFormat: v == null,
+                        ),
+                      ),
+                      if (options.hasAdultItems || draft.hideAdult)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Hide 18+ items',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: Colors.white,
+                            ),
+                          ),
+                          activeThumbColor: TvTheme.primaryAccent,
+                          value: draft.hideAdult,
+                          onChanged: (v) => setSheetState(() {
+                            draft = draft.copyWith(hideAdult: v);
+                          }),
+                        ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: TvTheme.primary,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () {
+                            tvState.setSearchFilters(draft);
+                            Navigator.of(ctx).pop();
+                          },
+                          child: Text(
+                            draft.isEmpty
+                                ? 'Show All'
+                                : 'Apply Filters (${draft.activeCount})',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _buildSortMenuButton(
     TvStateProvider tvState, {
     required bool isMobile,
@@ -3546,8 +3808,15 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           (ChannelSortMode.nameAsc, 'Name (A → Z)'),
           (ChannelSortMode.nameDesc, 'Name (Z → A)'),
           (ChannelSortMode.numberAsc, 'Channel Number'),
-          (ChannelSortMode.newestFirst, 'Newest First'),
-          (ChannelSortMode.oldestFirst, 'Oldest First'),
+          (ChannelSortMode.favoritesFirst, 'Favorites First'),
+          (ChannelSortMode.groupAsc, 'Group (A → Z)'),
+          (ChannelSortMode.qualityDesc, 'Quality (4K → SD)'),
+          (ChannelSortMode.yearDesc, 'Release Year (Newest)'),
+          (ChannelSortMode.yearAsc, 'Release Year (Oldest)'),
+          (ChannelSortMode.durationDesc, 'Duration (Longest)'),
+          (ChannelSortMode.durationAsc, 'Duration (Shortest)'),
+          (ChannelSortMode.newestFirst, 'Date Added (Newest)'),
+          (ChannelSortMode.oldestFirst, 'Date Added (Oldest)'),
           (ChannelSortMode.customDate, customLabel),
         ])
           PopupMenuItem(

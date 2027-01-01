@@ -35,7 +35,7 @@ class DoubleTapFeedback {
 /// - Stacked double-tap zones (left -10s, center play/pause, right +10s) within 600ms
 /// - Two-finger pinch aspect-ratio toggle (Cover / Contain) suppressing single-finger drags
 /// - Edge dead zones (28dp) protecting system back and notification shade gestures
-/// - Live-stream seek disabling, boundary clamping, and controls-lock flag (hides UI chrome while keeping gestures active)
+/// - Live-stream seek disabling, boundary clamping, and controls-lock flag (hides UI chrome and blocks timestamp seek gestures while keeping brightness/volume/pinch active)
 class PlayerGestureController extends ChangeNotifier {
   static const double edgeDeadZone = 28.0;
   static const double touchSlop = 12.0;
@@ -276,7 +276,7 @@ class PlayerGestureController extends ChangeNotifier {
         return;
       }
 
-      if (!canSeek || !isSeekZone) {
+      if (!canSeek || !isSeekZone || _isControlsLocked) {
         return;
       }
 
@@ -404,7 +404,7 @@ class PlayerGestureController extends ChangeNotifier {
       onInteractionStarted?.call();
 
       if (absDx >= absDy) {
-        if (isLive || durationMs <= 0) {
+        if (_isControlsLocked || isLive || durationMs <= 0) {
           _gestureIgnoredInDeadZone = true;
           return;
         }

@@ -4,13 +4,22 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../models/channel.dart';
 import '../models/epg_program.dart';
+import '../models/playlist.dart';
 import 'epg_parser.dart';
+import 'json_playlist_parser.dart';
 
 class ParsedPlaylistBundle {
   final Map<String, List<Channel>> groups;
   final String? epgUrl;
+  final PlaylistType detectedType;
+  final Set<String> discoveredOrigins;
 
-  const ParsedPlaylistBundle({required this.groups, this.epgUrl});
+  const ParsedPlaylistBundle({
+    required this.groups,
+    this.epgUrl,
+    this.detectedType = PlaylistType.m3u,
+    this.discoveredOrigins = const {},
+  });
 }
 
 class PlaylistParser {
@@ -31,7 +40,19 @@ class PlaylistParser {
         )
         .timeout(const Duration(seconds: 25));
     if (response.statusCode == 200) {
-      return parseM3uWithMetadata(utf8.decode(response.bodyBytes));
+      final body = utf8.decode(response.bodyBytes);
+      final contentType = response.headers['content-type'];
+      if (JsonPlaylistParser.isJsonSource(
+        url: url,
+        contentType: contentType,
+        body: body,
+      )) {
+        return JsonPlaylistParser.parseJsonBundleFromString(
+          body,
+          sourceUrl: url,
+        );
+      }
+      return parseM3uWithMetadata(body);
     } else {
       throw Exception('Failed to load playlist: HTTP ${response.statusCode}');
     }

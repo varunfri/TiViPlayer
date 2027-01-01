@@ -10,6 +10,7 @@ import '../models/media_history_entry.dart';
 import '../models/recording_item.dart';
 import '../services/database_service.dart';
 import '../services/playlist_parser.dart';
+import '../services/channel_filter_helper.dart';
 import '../services/xtream_service.dart';
 import 'package:media_kit/media_kit.dart' hide Playlist;
 import '../services/stream_recording_service.dart';
@@ -43,6 +44,13 @@ enum ChannelSortMode {
   numberAsc,
   newestFirst,
   oldestFirst,
+  yearDesc,
+  yearAsc,
+  qualityDesc,
+  durationDesc,
+  durationAsc,
+  favoritesFirst,
+  groupAsc,
   customDate,
 }
 
@@ -82,6 +90,14 @@ class TvStateProvider extends ChangeNotifier {
   bool _isFavoritesOnly = false;
   TvContentFilter _contentFilter = TvContentFilter.all;
   String _searchQuery = '';
+  ChannelSearchFilters _searchFilters = ChannelSearchFilters.empty;
+  ChannelFilterOptions _availableFilterOptions = const ChannelFilterOptions(
+    qualities: [],
+    languages: [],
+    years: [],
+    formats: [],
+    hasAdultItems: false,
+  );
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -253,6 +269,8 @@ class TvStateProvider extends ChangeNotifier {
   bool get isFavoritesOnly => _isFavoritesOnly;
   TvContentFilter get contentFilter => _contentFilter;
   String get searchQuery => _searchQuery;
+  ChannelSearchFilters get searchFilters => _searchFilters;
+  ChannelFilterOptions get availableFilterOptions => _availableFilterOptions;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
@@ -993,6 +1011,90 @@ class TvStateProvider extends ChangeNotifier {
           return cmp != 0 ? cmp : a.sortOrder.compareTo(b.sortOrder);
         });
         break;
+      case ChannelSortMode.yearDesc:
+        _channels.sort((a, b) {
+          final ya = ChannelFilterHelper.extractYear(a);
+          final yb = ChannelFilterHelper.extractYear(b);
+          if (ya == null && yb == null) {
+            return a.sortOrder.compareTo(b.sortOrder);
+          }
+          if (ya == null) return 1;
+          if (yb == null) return -1;
+          final cmp = yb.compareTo(ya);
+          return cmp != 0
+              ? cmp
+              : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+        break;
+      case ChannelSortMode.yearAsc:
+        _channels.sort((a, b) {
+          final ya = ChannelFilterHelper.extractYear(a);
+          final yb = ChannelFilterHelper.extractYear(b);
+          if (ya == null && yb == null) {
+            return a.sortOrder.compareTo(b.sortOrder);
+          }
+          if (ya == null) return 1;
+          if (yb == null) return -1;
+          final cmp = ya.compareTo(yb);
+          return cmp != 0
+              ? cmp
+              : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+        break;
+      case ChannelSortMode.qualityDesc:
+        _channels.sort((a, b) {
+          final qa = ChannelFilterHelper.qualityRank(a);
+          final qb = ChannelFilterHelper.qualityRank(b);
+          final cmp = qb.compareTo(qa);
+          return cmp != 0
+              ? cmp
+              : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+        break;
+      case ChannelSortMode.durationDesc:
+        _channels.sort((a, b) {
+          final da = a.durationSeconds ?? -1;
+          final db = b.durationSeconds ?? -1;
+          if (da <= 0 && db <= 0) return a.sortOrder.compareTo(b.sortOrder);
+          if (da <= 0) return 1;
+          if (db <= 0) return -1;
+          final cmp = db.compareTo(da);
+          return cmp != 0
+              ? cmp
+              : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+        break;
+      case ChannelSortMode.durationAsc:
+        _channels.sort((a, b) {
+          final da = a.durationSeconds ?? -1;
+          final db = b.durationSeconds ?? -1;
+          if (da <= 0 && db <= 0) return a.sortOrder.compareTo(b.sortOrder);
+          if (da <= 0) return 1;
+          if (db <= 0) return -1;
+          final cmp = da.compareTo(db);
+          return cmp != 0
+              ? cmp
+              : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+        break;
+      case ChannelSortMode.favoritesFirst:
+        _channels.sort((a, b) {
+          if (a.isFavorite != b.isFavorite) {
+            return a.isFavorite ? -1 : 1;
+          }
+          return a.sortOrder.compareTo(b.sortOrder);
+        });
+        break;
+      case ChannelSortMode.groupAsc:
+        _channels.sort((a, b) {
+          final ga = (a.groupName ?? '').toLowerCase();
+          final gb = (b.groupName ?? '').toLowerCase();
+          final cmp = ga.compareTo(gb);
+          return cmp != 0
+              ? cmp
+              : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+        break;
       case ChannelSortMode.customDate:
         final target = _customSortDate;
         if (target == null) {
@@ -1509,6 +1611,9 @@ class TvStateProvider extends ChangeNotifier {
       registerTrustedIptvUrl(url);
       registerTrustedIptvUrl(customEpgUrl);
       final bundle = await PlaylistParser.parseM3uBundleFromUrl(url);
+      for (final origin in bundle.discoveredOrigins) {
+        registerTrustedIptvUrl(origin);
+      }
       final effectiveEpgUrl =
           (customEpgUrl != null && customEpgUrl.trim().isNotEmpty)
           ? customEpgUrl.trim()
@@ -1516,7 +1621,7 @@ class TvStateProvider extends ChangeNotifier {
 
       final playlist = Playlist(
         name: name,
-        type: PlaylistType.m3u,
+        type: bundle.detectedType,
         url: url,
         epgUrl: effectiveEpgUrl,
       );
@@ -1765,6 +1870,7 @@ class TvStateProvider extends ChangeNotifier {
 
       switch (playlist.type) {
         case PlaylistType.m3u:
+        case PlaylistType.json:
           if (playlist.url == 'demo://builtin' ||
               playlist.url == 'https://demo-iptv.internal/playlist.m3u') {
             return _channels.length;
@@ -1781,6 +1887,9 @@ class TvStateProvider extends ChangeNotifier {
           final bundle = isRemote
               ? await PlaylistParser.parseM3uBundleFromUrl(playlist.url)
               : await PlaylistParser.parseM3uBundleFromFile(playlist.url);
+          for (final origin in bundle.discoveredOrigins) {
+            registerTrustedIptvUrl(origin);
+          }
           grouped = bundle.groups;
           discoveredEpgUrl = bundle.epgUrl;
           break;
@@ -1986,13 +2095,24 @@ class TvStateProvider extends ChangeNotifier {
     if (_selectedPlaylist?.id == null) return;
     final pid = _selectedPlaylist!.id!;
 
-    _channels = await _db.getChannels(
+    final rawChannels = await _db.getChannels(
       playlistId: pid,
       groupId: _isFavoritesOnly ? null : _selectedGroup?.id,
       favoritesOnly: _isFavoritesOnly,
-      searchQuery: _searchQuery,
       contentFilter: _contentFilter.name,
     );
+    _availableFilterOptions = ChannelFilterHelper.extractOptions(rawChannels);
+    _channels = rawChannels.where((ch) {
+      if (_searchQuery.trim().isNotEmpty &&
+          !ChannelFilterHelper.matchesSearchQuery(ch, _searchQuery)) {
+        return false;
+      }
+      if (!_searchFilters.isEmpty &&
+          !ChannelFilterHelper.matchesFilters(ch, _searchFilters)) {
+        return false;
+      }
+      return true;
+    }).toList();
     _applyChannelSort();
 
     await _loadLivePrograms();
@@ -2513,6 +2633,17 @@ class TvStateProvider extends ChangeNotifier {
 
   void setSearchQuery(String query) {
     _searchQuery = query;
+    _refreshChannels();
+  }
+
+  void setSearchFilters(ChannelSearchFilters filters) {
+    _searchFilters = filters;
+    _refreshChannels();
+  }
+
+  void clearSearchFilters() {
+    if (_searchFilters.isEmpty) return;
+    _searchFilters = ChannelSearchFilters.empty;
     _refreshChannels();
   }
 

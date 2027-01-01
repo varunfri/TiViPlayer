@@ -923,7 +923,7 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                             children: [
                               Icon(Icons.add_link_rounded, size: 14),
                               SizedBox(width: 4),
-                              Text('M3U URL'),
+                              Text('M3U / JSON'),
                             ],
                           ),
                         ),
@@ -1146,6 +1146,10 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
           typeIcon = Icons.dns_rounded;
           typeGradient = const [Color(0xFF8B5CF6), Color(0xFF6D28D9)];
           typeLabel = 'Xtream API';
+        } else if (playlist.type == PlaylistType.json) {
+          typeIcon = Icons.data_object_rounded;
+          typeGradient = const [Color(0xFF06B6D4), Color(0xFF0891B2)];
+          typeLabel = 'JSON Feed';
         } else if (playlist.url.startsWith('http://') ||
             playlist.url.startsWith('https://')) {
           typeIcon = Icons.cloud_rounded;
@@ -1768,8 +1772,9 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
           const SizedBox(height: 12),
           _buildCompactField(
             controller: _m3uUrlController,
-            label: 'M3U / M3U8 URL',
-            hint: 'https://example.com/playlist.m3u8',
+            label: 'M3U / M3U8 / JSON URL',
+            badge: 'Auto-detects',
+            hint: 'https://example.com/movies.json or playlist.m3u8',
             icon: Icons.link_rounded,
           ),
           const SizedBox(height: 12),
@@ -1818,7 +1823,7 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                       if (url.isEmpty) {
                         TvToast.warning(
                           context,
-                          'Please enter a valid M3U/M3U8 URL',
+                          'Please enter a valid M3U/M3U8/JSON URL',
                         );
                         return;
                       }
@@ -1856,7 +1861,7 @@ class _PlaylistManagerDialogState extends State<PlaylistManagerDialog>
                     )
                   : const Icon(Icons.add_to_photos_rounded),
               label: const Text(
-                'Add & Sync M3U Playlist',
+                'Add & Sync Playlist',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
             ),

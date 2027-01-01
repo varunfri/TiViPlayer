@@ -1,4 +1,4 @@
-enum PlaylistType { m3u, xtream }
+enum PlaylistType { m3u, xtream, json }
 
 class Playlist {
   final int? id;
