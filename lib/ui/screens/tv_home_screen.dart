@@ -383,7 +383,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         return;
       }
     } else {
-      if (tvState.isPlaying && tvState.pipEnabled && tvState.autoPipOnBack) {
+      if (tvState.activePlayingChannel != null &&
+          tvState.isPlaying &&
+          tvState.pipEnabled &&
+          tvState.autoPipOnBack) {
         tvState.enterSystemPip(context: context);
         return;
       }
@@ -567,18 +570,47 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       return true;
     }
 
-    // 2. PLAY / PAUSE
+    // 2. PLAY / PAUSE / STOP / MEDIA TRACK KEYS
     if (key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.keyK ||
         key == LogicalKeyboardKey.mediaPlayPause ||
         key == LogicalKeyboardKey.mediaPlay ||
-        key == LogicalKeyboardKey.mediaPause) {
-      tvState.playOrPause();
+        key == LogicalKeyboardKey.mediaPause ||
+        key == LogicalKeyboardKey.mediaStop) {
+      final hasActivePlayer = tvState.activePlayingChannel != null;
+      if (!hasActivePlayer &&
+          (key == LogicalKeyboardKey.mediaPlayPause ||
+              key == LogicalKeyboardKey.mediaPlay ||
+              key == LogicalKeyboardKey.mediaPause ||
+              key == LogicalKeyboardKey.mediaStop)) {
+        return false;
+      }
+      if (key == LogicalKeyboardKey.mediaPlay) {
+        tvState.resumePlayback();
+      } else if (key == LogicalKeyboardKey.mediaPause ||
+          key == LogicalKeyboardKey.mediaStop) {
+        tvState.stopPlayback();
+      } else {
+        tvState.playOrPause();
+      }
       if (!AppPlatform.isAndroidTV ||
           key != LogicalKeyboardKey.mediaPlayPause) {
         _triggerOsd();
       }
       return true;
+    }
+
+    if (tvState.activePlayingChannel != null) {
+      if (key == LogicalKeyboardKey.mediaTrackNext) {
+        tvState.playNextChannel();
+        _triggerOsd();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.mediaTrackPrevious) {
+        tvState.playPreviousChannel();
+        _triggerOsd();
+        return true;
+      }
     }
 
     // 3. MUTE / UNMUTE
@@ -676,6 +708,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
 
     // 13. PICTURE-IN-PICTURE (PiP)
     if (key == LogicalKeyboardKey.keyP && !AppPlatform.isAndroidTV) {
+      if (!tvState.isEpgOverlayVisible) {
+        _exitFullscreenPortrait(tvState);
+      }
       if (AppPlatform.isDesktop) {
         tvState.toggleDesktopPip();
       } else {
@@ -895,6 +930,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
         key == LogicalKeyboardKey.mediaPlayPause ||
         key == LogicalKeyboardKey.mediaPlay ||
         key == LogicalKeyboardKey.mediaPause ||
+        key == LogicalKeyboardKey.mediaStop ||
+        key == LogicalKeyboardKey.mediaTrackNext ||
+        key == LogicalKeyboardKey.mediaTrackPrevious ||
         key == LogicalKeyboardKey.mediaRewind ||
         key == LogicalKeyboardKey.mediaFastForward ||
         key == LogicalKeyboardKey.audioVolumeUp ||

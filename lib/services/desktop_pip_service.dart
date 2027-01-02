@@ -29,6 +29,14 @@ class DesktopPipService {
     if (_isInPip) return true;
 
     try {
+      // 0. Exit native OS fullscreen first so PiP can resize & float cleanly
+      try {
+        if (await windowManager.isFullScreen()) {
+          await windowManager.setFullScreen(false);
+          await Future.delayed(const Duration(milliseconds: 450));
+        }
+      } catch (_) {}
+
       // 1. Save current window bounds
       _savedSize = await windowManager.getSize();
       _savedPosition = await windowManager.getPosition();

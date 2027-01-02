@@ -8,6 +8,7 @@ import '../../ui/theme.dart';
 import '../screens/stream_settings_dialog.dart';
 import 'tv_toast.dart';
 import 'cached_logo_image.dart';
+import 'desktop_hover_volume_control.dart';
 import 'tv_focusable.dart';
 
 class PlayerControlsOsd extends StatefulWidget {
@@ -909,26 +910,32 @@ class _PlayerControlsOsdState extends State<PlayerControlsOsd> {
             ),
           ),
 
-          // Mute / Volume
-          TvFocusable(
-            borderRadius: BorderRadius.circular(8),
-            focusBackgroundColor: TvTheme.surfaceFocus,
-            tooltip: tvState.isMuted ? 'Unmute (M)' : 'Mute (M)',
-            onTap: () {
-              widget.onUserInteraction?.call();
-              tvState.toggleMute();
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Icon(
-                tvState.isMuted
-                    ? Icons.volume_off_rounded
-                    : Icons.volume_up_rounded,
-                color: tvState.isMuted ? Colors.redAccent : Colors.white70,
-                size: 20,
+          // Mute / Volume (Desktop shows inline slider on hover)
+          if (!AppPlatform.isAndroidTV && !AppPlatform.isMobile)
+            DesktopHoverVolumeControl(
+              tvState: tvState,
+              onUserInteraction: widget.onUserInteraction,
+            )
+          else
+            TvFocusable(
+              borderRadius: BorderRadius.circular(8),
+              focusBackgroundColor: TvTheme.surfaceFocus,
+              tooltip: tvState.isMuted ? 'Unmute (M)' : 'Mute (M)',
+              onTap: () {
+                widget.onUserInteraction?.call();
+                tvState.toggleMute();
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Icon(
+                  tvState.isMuted
+                      ? Icons.volume_off_rounded
+                      : Icons.volume_up_rounded,
+                  color: tvState.isMuted ? Colors.redAccent : Colors.white70,
+                  size: 20,
+                ),
               ),
             ),
-          ),
 
           const SizedBox(width: 6),
 

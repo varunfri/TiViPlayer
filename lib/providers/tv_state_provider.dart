@@ -25,7 +25,9 @@ import '../services/app_update_service.dart';
 import '../services/audio_capability_service.dart';
 import '../services/device_volume_service.dart';
 import '../services/http_overrides.dart';
+import '../services/media_control_service.dart';
 import '../services/playback_classifier.dart';
+import '../utils/media_title_formatter.dart';
 
 enum TvViewMode { quickOverlay, epgGrid, bottomScrollList }
 
@@ -347,10 +349,7 @@ class TvStateProvider extends ChangeNotifier {
   /// or Desktop Picture-in-Picture on macOS / Windows / Linux (always-on-top compact window over other apps).
   Future<void> enterSystemPip({BuildContext? context}) async {
     if (AppPlatform.isAndroidTV || !_pipEnabled) return;
-    // If no channel is currently playing, start the selected or first channel so PiP displays live content
-    if (_activePlayingChannel == null && _channels.isNotEmpty) {
-      playChannel(_selectedChannel ?? _channels.first);
-    }
+    if (_activePlayingChannel == null || !_isPlaying) return;
 
     // On Desktop (macOS, Windows, Linux), enter true OS-level floating PiP window
     // that stays strictly over other apps using window_manager setAlwaysOnTop
@@ -474,7 +473,10 @@ class TvStateProvider extends ChangeNotifier {
     final shouldKeepAwake = _activePlayingChannel != null && _isPlaying;
     ScreenWakeService.keepScreenOn(shouldKeepAwake);
 
-    if (shouldKeepAwake && _pipEnabled && !AppPlatform.isAndroidTV) {
+    if (shouldKeepAwake &&
+        _pipEnabled &&
+        _autoPipOnBack &&
+        !AppPlatform.isAndroidTV) {
       final ratio = getAspectRatioForScaleMode();
       SystemPipService.setAutoEnterPip(
         true,
@@ -490,9 +492,7 @@ class TvStateProvider extends ChangeNotifier {
   }
 
   void enterInAppPip() {
-    if (_activePlayingChannel == null && _channels.isNotEmpty) {
-      playChannel(_selectedChannel ?? _channels.first);
-    }
+    if (_activePlayingChannel == null || !_isPlaying) return;
     _isPipMode = true;
     _isEpgOverlayVisible = true;
     _updateNativePipAutoEnter();
@@ -881,6 +881,7 @@ class TvStateProvider extends ChangeNotifier {
 
   void setAutoPipOnBack(bool enabled) {
     _autoPipOnBack = enabled;
+    _updateNativePipAutoEnter();
     _persistedSettings['auto_pip_on_back'] = enabled ? '1' : '0';
     _db.saveSetting('auto_pip_on_back', enabled ? '1' : '0').ignore();
     notifyListeners();
@@ -1288,6 +1289,9 @@ class TvStateProvider extends ChangeNotifier {
     if (AppPlatform.isDesktop) {
       DesktopPipService.isPipNotifier.addListener(_onDesktopPipChanged);
     }
+    if (AppPlatform.isMacOS) {
+      MediaControlService.setHandler(_handleNativeMediaCommand);
+    }
     _epgRefreshTimer = Timer.periodic(
       const Duration(minutes: 1),
       (_) => _loadLivePrograms(),
@@ -1315,6 +1319,10 @@ class TvStateProvider extends ChangeNotifier {
     );
     if (AppPlatform.isDesktop) {
       DesktopPipService.isPipNotifier.removeListener(_onDesktopPipChanged);
+    }
+    if (AppPlatform.isMacOS) {
+      MediaControlService.setHandler(null);
+      MediaControlService.updateNowPlaying(active: false);
     }
     super.dispose();
   }
@@ -2389,6 +2397,7 @@ class TvStateProvider extends ChangeNotifier {
     _loadEpgForSelectedChannel();
     _updateNativePipAutoEnter();
     _syncMediaNotification();
+    _syncNativeMediaControls();
     if (saveState) {
       _saveCurrentPlaybackState();
       _recordMediaHistory(channel, incrementPlayCount: true);
@@ -2518,6 +2527,7 @@ class TvStateProvider extends ChangeNotifier {
     _isPlaying = !_isPlaying;
     _updateNativePipAutoEnter();
     _syncMediaNotification();
+    _syncNativeMediaControls();
     notifyListeners();
   }
 
@@ -2590,6 +2600,7 @@ class TvStateProvider extends ChangeNotifier {
     _isPlaying = false;
     _updateNativePipAutoEnter();
     MediaNotificationService.instance.cancel().ignore();
+    _syncNativeMediaControls();
     notifyListeners();
   }
 
@@ -2597,7 +2608,51 @@ class TvStateProvider extends ChangeNotifier {
     _isPlaying = true;
     _updateNativePipAutoEnter();
     _syncMediaNotification();
+    _syncNativeMediaControls();
     notifyListeners();
+  }
+
+  void _syncNativeMediaControls() {
+    if (!AppPlatform.isMacOS) return;
+    final ch = _activePlayingChannel;
+    if (ch == null) {
+      MediaControlService.updateNowPlaying(active: false);
+      return;
+    }
+    MediaControlService.updateNowPlaying(
+      active: true,
+      title: MediaTitleFormatter.cleanTitle(ch.name),
+      subtitle: _currentProgram?.title ?? ch.groupName ?? '',
+      isPlaying: _isPlaying,
+    );
+  }
+
+  void _handleNativeMediaCommand(String command) {
+    if (_activePlayingChannel == null) return;
+    switch (command) {
+      case 'play':
+        resumePlayback();
+        break;
+      case 'pause':
+      case 'stop':
+        stopPlayback();
+        break;
+      case 'togglePlayPause':
+        togglePlayPause();
+        break;
+      case 'next':
+        playNextChannel();
+        break;
+      case 'previous':
+        playPreviousChannel();
+        break;
+      case 'seekForward':
+        seekRelative(const Duration(seconds: 10));
+        break;
+      case 'seekBackward':
+        seekRelative(const Duration(seconds: -10));
+        break;
+    }
   }
 
   void toggleMute() {
