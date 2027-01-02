@@ -371,6 +371,11 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       return;
     }
 
+    if (tvState.isDesktopPip) {
+      tvState.exitDesktopPip();
+      return;
+    }
+
     // In Guide or EPG UI (Desktop), pressing Back returns directly to the Player UI.
     if (tvState.isEpgOverlayVisible) {
       if (tvState.isPipMode) {
@@ -707,13 +712,15 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     }
 
     // 13. PICTURE-IN-PICTURE (PiP)
-    if (key == LogicalKeyboardKey.keyP && !AppPlatform.isAndroidTV) {
-      if (!tvState.isEpgOverlayVisible) {
-        _exitFullscreenPortrait(tvState);
-      }
+    if (key == LogicalKeyboardKey.keyP &&
+        !AppPlatform.isAndroidTV &&
+        event is KeyDownEvent) {
       if (AppPlatform.isDesktop) {
         tvState.toggleDesktopPip();
       } else {
+        if (!tvState.isEpgOverlayVisible) {
+          _exitFullscreenPortrait(tvState);
+        }
         tvState.enterSystemPip(context: context);
       }
       return true;
@@ -1058,7 +1065,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
     final size = MediaQuery.sizeOf(context);
     final orientation = MediaQuery.orientationOf(context);
     final isTv = AppPlatform.isAndroidTV;
-    final isMobile = !isTv && size.shortestSide < 600;
+    final isMobile = !isTv && !AppPlatform.isDesktop && size.shortestSide < 600;
     final isMobilePortrait = isMobile && orientation == Orientation.portrait;
     final isTablet =
         !isTv && size.shortestSide >= 600 && size.shortestSide < 900;
@@ -1082,10 +1089,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
       },
     );
 
-    // When desktop floating PiP is active (always-on-top window over other apps)
-    if (tvState.isDesktopPip) {
-      return DesktopPipView(playerWidget: playerWidget);
-    }
+    // Keep PopScope/Scaffold/Stack mounted across Desktop PiP transitions so
+    // playerWidget is never reparented or broken on macOS.
 
     final currentChannelId = tvState.activePlayingChannel?.id;
     final currentGroupId = tvState.selectedGroup?.id;
@@ -1140,7 +1145,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                 : TvTheme.background,
             body: tvState.isSystemPip
                 ? SizedBox.expand(child: playerWidget)
-                : (isMobile &&
+                : (!tvState.isDesktopPip &&
+                      isMobile &&
                       (orientation == Orientation.portrait ||
                           tvState.isEpgOverlayVisible))
                 ? _buildMobilePortraitBody(context, tvState, playerWidget)
@@ -1683,7 +1689,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           // 1. FULL BACKGROUND VIDEO PLAYER (when not in floating PiP mode)
           if (!isFloatingPip) Positioned.fill(child: playerWidget),
           // 1.1 TRANSPARENT GESTURE DETECTOR ON TOP OF VIDEO (Desktop / TV / Tablet)
-          if (!isMobile &&
+          if (!tvState.isDesktopPip &&
+              !isMobile &&
               !isFloatingPip &&
               !tvState.isEpgOverlayVisible &&
               !_hasPlayerError)
@@ -1723,7 +1730,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
 
           // 2. OVERLAY HUD & TV GUIDE
-          if (tvState.isEpgOverlayVisible) ...[
+          if (!tvState.isDesktopPip && tvState.isEpgOverlayVisible) ...[
             Positioned.fill(
               child: isFloatingPip
                   ? Container(color: const Color(0xFF0C0E14))
@@ -1936,7 +1943,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
           ],
 
           // 2.5 INLINE APP SETTINGS OVERLAY (keeps player mounted & PiP floating on top)
-          if (_showDesktopSettingsOverlay)
+          if (!tvState.isDesktopPip && _showDesktopSettingsOverlay)
             Positioned.fill(
               child: SettingsScreen(
                 onClose: () {
@@ -1950,7 +1957,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
 
           // 3. FLOATING PiP WINDOW (when browsing guide or settings in PiP mode)
-          if (isFloatingPip)
+          if (!tvState.isDesktopPip && isFloatingPip)
             _buildFloatingPipCard(
               context,
               tvState,
@@ -1960,7 +1967,7 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
 
           // 4. BOTTOM CHANNEL SCROLL LIST OVERLAY
-          if (tvState.showBottomChannelList)
+          if (!tvState.isDesktopPip && tvState.showBottomChannelList)
             Positioned(
               left: 0,
               right: 0,
@@ -1998,7 +2005,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                 ),
               ),
             )
-          else if (!AppPlatform.isAndroidTV &&
+          else if (!tvState.isDesktopPip &&
+              !AppPlatform.isAndroidTV &&
               !isMobile &&
               !tvState.isEpgOverlayVisible &&
               _showOsdInFullscreen &&
@@ -2014,7 +2022,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
 
           // 5.1 SUBTLE VOD PROGRESS LINE WHEN OSD IS HIDDEN
-          if (!isMobile &&
+          if (!tvState.isDesktopPip &&
+              !isMobile &&
               !tvState.isEpgOverlayVisible &&
               !_showOsdInFullscreen &&
               !tvState.showBottomChannelList &&
@@ -2035,7 +2044,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
             ),
 
           // 5.2 D-PAD UP/DOWN CHANNEL PREVIEW BANNER (Press OK to switch)
-          if (!isMobile &&
+          if (!tvState.isDesktopPip &&
+              !isMobile &&
               !tvState.isEpgOverlayVisible &&
               !_showOsdInFullscreen &&
               !tvState.showBottomChannelList &&
@@ -2051,6 +2061,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
                 _previewChannel!,
               ),
             ),
+
+          // 6. DESKTOP PiP OVERLAY CHROME (video stays unmoved at Stack index 0)
+          if (tvState.isDesktopPip)
+            const Positioned.fill(child: DesktopPipView()),
 
           // 6. MINIMAL QUICK GUIDE & CHANNELS BUTTON WHEN IN FULLSCREEN
           // if (!tvState.isEpgOverlayVisible &&

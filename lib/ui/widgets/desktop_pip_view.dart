@@ -6,9 +6,9 @@ import 'package:window_manager/window_manager.dart';
 import '../../providers/tv_state_provider.dart';
 
 class DesktopPipView extends StatefulWidget {
-  final Widget playerWidget;
+  final Widget? playerWidget;
 
-  const DesktopPipView({super.key, required this.playerWidget});
+  const DesktopPipView({super.key, this.playerWidget});
 
   @override
   State<DesktopPipView> createState() => _DesktopPipViewState();
@@ -99,11 +99,14 @@ class _DesktopPipViewState extends State<DesktopPipView> {
         child: GestureDetector(
           onDoubleTap: () => tvState.exitDesktopPip(),
           child: Scaffold(
-            backgroundColor: Colors.black,
+            backgroundColor: widget.playerWidget != null
+                ? Colors.black
+                : Colors.transparent,
             body: Stack(
               children: [
-                // 1. Live Video Surface
-                Positioned.fill(child: widget.playerWidget),
+                // 1. Live Video Surface (omitted when rendered underneath in parent Stack)
+                if (widget.playerWidget != null)
+                  Positioned.fill(child: widget.playerWidget!),
 
                 // 2. Drag Area Header (allows dragging window across desktop)
                 Positioned(

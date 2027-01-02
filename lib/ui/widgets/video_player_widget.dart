@@ -678,6 +678,31 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   }
 
   @override
+  void activate() {
+    super.activate();
+    if (widget.isPlaying && _player != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            widget.isPlaying &&
+            _player != null &&
+            !_player!.state.playing &&
+            !_player!.state.completed) {
+          _player!.play();
+        }
+      });
+      Future.delayed(const Duration(milliseconds: 200), () {
+        if (mounted &&
+            widget.isPlaying &&
+            _player != null &&
+            !_player!.state.playing &&
+            !_player!.state.completed) {
+          _player!.play();
+        }
+      });
+    }
+  }
+
+  @override
   void didUpdateWidget(VideoPlayerWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.channel?.streamUrl != oldWidget.channel?.streamUrl) {
