@@ -3,7 +3,7 @@ import FlutterMacOS
 import MediaPlayer
 
 class MainFlutterWindow: NSWindow {
-  private var mediaChannel: MethodChannel?
+  private var mediaChannel: FlutterMethodChannel?
   private var commandsRegistered = false
 
   override func awakeFromNib() {
@@ -19,7 +19,7 @@ class MainFlutterWindow: NSWindow {
   }
 
   private func setupMediaControlsChannel(controller: FlutterViewController) {
-    let channel = MethodChannel(
+    let channel = FlutterMethodChannel(
       name: "com.app.tvplayer/media_controls",
       binaryMessenger: controller.engine.binaryMessenger
     )
